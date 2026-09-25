@@ -95,7 +95,7 @@ src/
 ├── platform/                   # platform abstraction (macOS Cocoa); platform_alert.mm native alert
 ├── render/                     # Metal renderer + font renderer + MSL shader source
 ├── sys/                        # system sampling (process/CPU/memory/GPU/icon/frontmost)
-├── taskmgr/                    # task-manager UI (layout/pages/charts/panels/settings/about)
+├── taskmgr/                    # task-manager UI (layout/pages/charts/widgets/panels/settings/about)
 ```
 
 ## Known limitations
@@ -203,7 +203,7 @@ src/
 ├── platform/                   # 窗口/Surface/URL/时间等平台抽象；platform_alert.mm 原生弹窗（macOS Cocoa）
 ├── render/                     # Metal 渲染器 + 字体渲染器 + MSL 着色器源码
 ├── sys/                        # 系统信息采样（进程/CPU/内存/GPU/图标/前台应用）
-└── taskmgr/                    # 任务管理器 UI（布局/页面/图表/面板/设置/关于）
+└── taskmgr/                    # 任务管理器 UI（布局/页面/图表/控件层/面板/设置/关于）
 ```
 
 ## 已知限制

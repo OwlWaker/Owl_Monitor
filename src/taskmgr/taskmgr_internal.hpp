@@ -86,10 +86,8 @@ namespace theme {
     void update();
 }
 
-// 侧边栏宽度与内容区顶部标题栏高度
-// Sidebar width and the height of the content-area page title bar
-constexpr float kSidebarW = 172.0f;
-constexpr float kPageTitleH = 72.0f;
+// 顶部导航栏高度与导航项宽度
+// Height of the top navbar and width of one nav item
 constexpr float kTopNavH = 32.0f;    // 顶部导航栏高度
 constexpr float kNavItemW = 118.0f;  // 顶部导航项宽度（四个导航项需容纳较长英文标签）
 constexpr float kToolH = 46.0f;      // 进程页自绘工具行高度

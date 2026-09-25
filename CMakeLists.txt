@@ -16,6 +16,7 @@ add_executable(owl_monitor
     src/taskmgr/taskmgr_charts.cpp
     src/taskmgr/taskmgr_util.cpp
     src/taskmgr/ui_layout.cpp
+    src/taskmgr/widgets.cpp
     src/taskmgr/panels.cpp
     src/taskmgr/panels_settings.cpp
     src/taskmgr/theme.cpp

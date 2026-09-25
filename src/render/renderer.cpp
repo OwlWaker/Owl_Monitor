@@ -1,14 +1,9 @@
 #include "render/renderer.hpp"
 #include "render/font_renderer.hpp"
 #include "platform/platform.hpp"
+#include "types/anim.hpp"
 #include <algorithm>
 #include <cmath>
-
-namespace {
-// 把透明度钳制到 [0,1]，供全局 alpha 与描边等使用
-// Clamp a value to [0,1], used for global alpha and borders
-float clamp01(float value) { return std::max(0.0f, std::min(1.0f, value)); }
-}
 
 Renderer::Renderer() = default;
 Renderer::~Renderer() { shutdown(); }
@@ -72,7 +67,7 @@ void Renderer::draw_shadow(Rect r, float radius, Color c, float spread) { draw_s
 void Renderer::draw_shadow_ex(Rect r, float tl, float tr, float br, float bl, Color c, float spread) { Rect shadow = r.translated(-spread, -spread); shadow.w += spread * 2; shadow.h += spread * 2; draw_rect_impl(shadow, tl + spread, tr + spread, br + spread, bl + spread, c, {0,0,0,0}, spread, /*shadow=*/true); }
 void Renderer::set_scissor(Rect r) { clip_ = r.translated(off_.x, off_.y); }
 void Renderer::clear_scissor() { clip_ = {0,0,screen_w_,screen_h_}; }
-void Renderer::set_alpha(float a) { global_alpha_ = clamp01(a); }
+void Renderer::set_alpha(float a) { global_alpha_ = ui::clamp01(a); }
 float Renderer::alpha() const { return global_alpha_; }
 float Renderer::screen_w() const { return screen_w_; }
 float Renderer::screen_h() const { return screen_h_; }

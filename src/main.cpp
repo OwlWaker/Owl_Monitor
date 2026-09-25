@@ -70,9 +70,18 @@ static int app_run() {
         tm.resize((float)ww, (float)wh);
     };
 
-    renderer.begin_frame(ww, wh);
-    tm.draw(renderer);
-    renderer.present();
+    // 把本帧鼠标状态交给界面：控件在绘制时同帧判定悬停/点击（单遍交互）
+    // Hand this frame's pointer state to the UI for single-pass hit testing
+    auto ui_frame = [&]() {
+        return UiFrame{(float)input.mouse_x(), (float)input.mouse_y(), input.mouse_pressed()};
+    };
+
+    {
+        UiFrame ui = ui_frame();
+        renderer.begin_frame(ww, wh);
+        tm.draw(renderer, ui);
+        renderer.present();
+    }
     glfwShowWindow(window.get());
 
     double last = glfwGetTime();
@@ -105,8 +114,9 @@ static int app_run() {
         input.consume_frame();
 
         if (input_changed || tm_changed) {
+            UiFrame ui = ui_frame();
             renderer.begin_frame(ww, wh);
-            tm.draw(renderer);
+            tm.draw(renderer, ui);
             renderer.present();
         } else {
             glfwWaitEventsTimeout(0.02);

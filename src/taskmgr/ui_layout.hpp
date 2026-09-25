@@ -14,6 +14,11 @@ constexpr int kNavCount = 4;
 struct UiLayout {
     Rect sidebar;                 // 顶部导航栏（整条）
     Rect content;                 // 导航栏下方的内容区
+    // 顶栏内的元素（自左向右）：红绿灯留白 / 标题 / 结束进程按钮 / 导航项 / 搜索框
+    // Top-bar elements: traffic-light gap, title, end-process button, nav items, search field
+    Rect top_title;
+    Rect top_endbtn;
+    Rect top_search;
     // 顶部导航项：0 性能 / 1 进程 / 2 设置 / 3 关于（顺序与 TaskManager::Page 一致）
     // Top nav items: 0 performance, 1 processes, 2 settings, 3 about
     Rect nav[kNavCount];

@@ -12,15 +12,15 @@ using ::sys::tr;
 // 性能页面板：设备列表 + 选中设备详情。
 // Overview panel: device list plus the selected device detail.
 
-void OverviewPanel::draw(Renderer& r) {
-    auto& dev_sel_ = owner_.dev_sel_;
+void OverviewPanel::draw(Renderer& r, UiFrame& ui) {
+    int& dev_sel_ = owner_.overview_page_.dev;
     auto& cpu_ = owner_.cpu_;
     auto& ov_ = owner_.ov_;
     auto& gpu_ = owner_.gpu_;
     auto& layout_ = owner_.layout_;
 
     // 无标题栏：设备列表直接绘制；详情区顶部自绘设备名小标题
-    draw_device_list(r);
+    draw_device_list(r, ui);
     std::string dev_title =
         dev_sel_ == 0 ? cpu_.model :
         dev_sel_ == 1 ? fmt_bytes(ov_.mem_total) :
@@ -30,11 +30,11 @@ void OverviewPanel::draw(Renderer& r) {
     draw_device_detail(r, Rect{layout_.dev_detail.x, layout_.dev_detail.y + 36, layout_.dev_detail.w, layout_.dev_detail.h - 36});
 }
 
-void OverviewPanel::draw_device_list(Renderer& r) {
+void OverviewPanel::draw_device_list(Renderer& r, UiFrame& ui) {
     auto& hist_ = owner_.hist_;
     auto& ov_ = owner_.ov_;
     auto& layout_ = owner_.layout_;
-    auto& dev_sel_ = owner_.dev_sel_;
+    int& dev_sel_ = owner_.overview_page_.dev;
     auto& charts_ = owner_.charts_;
 
     const char* names[4] = {"CPU", tr("内存", "Memory"), tr("磁盘", "Disk"), "GPU"};
@@ -52,6 +52,8 @@ void OverviewPanel::draw_device_list(Renderer& r) {
 
     for (int i = 0; i < 4; ++i) {
         const Rect it = layout_.dev_items[i];
+        // 单遍交互：点击就在这一帧落到状态上
+        if (UiTest(ui, it).click) dev_sel_ = i;
         const bool sel = (i == dev_sel_);
         if (sel) r.draw_rounded_rect(it, 8, kSelBg);
         if (sel) r.draw_rounded_rect_ex(Rect{it.x, it.y + 8, 3, it.h - 16}, 1.5f, 1.5f, 1.5f, 1.5f, kAccent);
@@ -107,7 +109,7 @@ void OverviewPanel::draw_device_list(Renderer& r) {
 }
 
 void OverviewPanel::draw_device_detail(Renderer& r, Rect rc) {
-    auto& dev_sel_ = owner_.dev_sel_;
+    int& dev_sel_ = owner_.overview_page_.dev;
     auto& cpu_ = owner_.cpu_;
     auto& ov_ = owner_.ov_;
     auto& gpu_ = owner_.gpu_;
@@ -334,23 +336,20 @@ void OverviewPanel::draw_device_detail(Renderer& r, Rect rc) {
 // 进程页面板：表头 + 分组列表 + 滚动条。
 // Processes panel: header, grouped list and scrollbar.
 
-void ProcessesPanel::draw(Renderer& r) {
-    auto& layout_ = owner_.layout_;
-    auto& procs_ = owner_.procs_;
-    auto& hist_ = owner_.hist_;
-    auto& ov_ = owner_.ov_;
-    auto& sort_col_ = owner_.sort_col_;
-    auto& sort_asc_ = owner_.sort_asc_;
-    auto& head_cols_ = owner_.head_cols_;
-    auto& search_text_ = owner_.search_text_;
-    auto& scroll_ = owner_.scroll_;
-    auto& row_h_ = owner_.row_h_;
-    auto& group_front_open_ = owner_.group_front_open_;
-    auto& group_bg_open_ = owner_.group_bg_open_;
-    auto& group_front_hit_ = owner_.group_front_hit_;
-    auto& group_bg_hit_ = owner_.group_bg_hit_;
-    auto& sel_proc_row_ = owner_.sel_proc_row_;
-    auto& proc_row_hit_ = owner_.proc_row_hit_;
+void ProcessesPanel::draw(Renderer& r, UiFrame& ui) {
+    TaskManager& tm = owner_;
+    auto& layout_ = tm.layout_;
+    auto& procs_ = tm.procs_;
+    auto& hist_ = tm.hist_;
+    auto& ov_ = tm.ov_;
+    auto& sort_col_ = tm.processes_page_.sort_col;
+    auto& sort_asc_ = tm.processes_page_.sort_asc;
+    auto& search_text_ = tm.processes_page_.search_text;
+    auto& scroll_ = tm.processes_page_.scroll;
+    auto& row_h_ = tm.processes_page_.row_h;
+    auto& group_front_open_ = tm.processes_page_.group_front_open;
+    auto& group_bg_open_ = tm.processes_page_.group_bg_open;
+    auto& sel_proc_row_ = tm.processes_page_.sel_row;
 
     const float x0 = layout_.content.x, w = layout_.content.w;
 
@@ -381,8 +380,13 @@ void ProcessesPanel::draw(Renderer& r) {
         std::string label = col_names[c];
         if (c == sort_col_) label += sort_asc_ ? " ▲" : " ▼";
         draw_text_in_rect(r, hd[c], label, 14, kSubText, c == 0 ? 0 : 1);
+        // 点表头列：首次从大到小（降序），再次点击切换升/降
+        if (UiTest(ui, hd[c]).click) {
+            if (sort_col_ == c) sort_asc_ = !sort_asc_;
+            else { sort_col_ = c; sort_asc_ = false; }
+            tm.apply_sort();
+        }
     }
-    head_cols_.assign(hd.begin(), hd.end());
     r.draw_rect(Rect{x0, head.y + row_h_, w, 1}, kDivider);
 
     double max_cpu = 0, max_mem = 0;
@@ -411,8 +415,9 @@ void ProcessesPanel::draw(Renderer& r) {
     r.set_scissor(list_rc);
     r.draw_rect(list_rc, kRowBg);  // 整块列表背景（浅色），其余行只画深色交替，减少矩形数
 
-    proc_row_hit_.clear();
-    group_front_hit_ = Rect{}; group_bg_hit_ = Rect{};
+    // 鼠标在列表区内才做行的命中测试：否则“表头/分组”的点击会同时命中被裁掉的行
+    // Rows are only hit-tested while the pointer is inside the clipped list area
+    const bool over_list = hit(list_rc, ui.mx, ui.my);
 
     auto draw_group_header = [&](const Rect& rc, const std::string& label, bool open) {
         r.draw_rect(rc, kHeadBg);
@@ -428,7 +433,8 @@ void ProcessesPanel::draw(Renderer& r) {
 
     auto draw_proc_row = [&](const sys::ProcInfo& p, int gi, float ry, int row_no) {
         const Rect row{x0, ry, w, row_h_};
-        proc_row_hit_.push_back({row, gi});
+        // 单遍交互：点在行上就选中该进程（列表区外的行不参与命中）
+        if (over_list && UiTest(ui, row).click) tm.select_process(gi);
         const bool sel = (gi == sel_proc_row_);
         if (sel) r.draw_rect(row, kSelBg);
         else if (row_no & 1) r.draw_rect(row, kRowAltBg);  // 偶数行沿用整块背景，只画深色行
@@ -488,7 +494,7 @@ void ProcessesPanel::draw(Renderer& r) {
     }
     {
         const Rect grp{x0, yy, w, group_h};
-        group_front_hit_ = grp;
+        if (UiTest(ui, grp).click) group_front_open_ = !group_front_open_;
         draw_group_header(grp, std::string(tr("应用", "Apps")) + " (" + std::to_string(front_idx.size()) + ")", group_front_open_);
         yy += group_h;
         if (group_front_open_)
@@ -501,7 +507,7 @@ void ProcessesPanel::draw(Renderer& r) {
     }
     {
         const Rect grp{x0, yy, w, group_h};
-        group_bg_hit_ = grp;
+        if (UiTest(ui, grp).click) group_bg_open_ = !group_bg_open_;
         draw_group_header(grp, std::string(tr("后台进程", "Background processes")) + " (" + std::to_string(bg_idx.size()) + ")", group_bg_open_);
         yy += group_h;
         if (group_bg_open_)
@@ -519,6 +525,9 @@ void ProcessesPanel::draw(Renderer& r) {
             (group_front_open_ ? (float)front_idx.size() : 0.0f) +
             (group_bg_open_   ? (float)bg_idx.size()   : 0.0f)) + 2 * 32.0f;
         const float max_scroll = std::max(0.0f, content_h + 2 - list_h);
+        // 把内容高度与可视高度留给 update_scroll 做滚轮钳制（避免重复算过滤与几何）
+        tm.processes_page_.list_content_h = content_h;
+        tm.processes_page_.list_view_h = list_h;
         if (max_scroll > 0.5f) {
             const float track_w = 4.0f;
             const float track_x = x0 + w - 10.0f;

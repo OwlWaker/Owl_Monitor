@@ -21,6 +21,9 @@ void UiLayout::compute(float w, float h) {
         f.items = {{.size = 72}, {.size = 120}, {.size = 110}, {.flex = 1}, {.size = 220}};
         auto rc = f.layout(Rect{0, 0, w, kTopNavH});
         const Rect nav_box = rc[3];
+        top_title = rc[1];
+        top_endbtn = rc[2];
+        top_search = rc[4];
         // nav_box 内：四个导航项（性能/进程/设置/关于），居中
         fl::Flex nf;
         nf.dir = fl::Dir::Row;
