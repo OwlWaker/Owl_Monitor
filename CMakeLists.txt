@@ -28,6 +28,7 @@ add_executable(owl_monitor
     src/platform/platform_alert.mm
     src/platform/search_field.mm
     src/platform/end_button.mm
+    src/platform/iterm_runner.cpp
 )
 
 # Metal 渲染后端用 Objective-C++ 写，并开启 ARC（metal_backend.mm 里用 #error 兜底校验）。

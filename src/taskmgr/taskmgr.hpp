@@ -8,6 +8,9 @@
 #include "taskmgr/ui_layout.hpp"
 #include "types/color.hpp"
 #include "types/rect.hpp"
+#include <atomic>
+#include <memory>
+#include <mutex>
 #include <string>
 #include <vector>
 
@@ -163,4 +166,21 @@ private:
     // 打开项目主页（用系统默认浏览器）
     // Open the project home page in the default browser
     void open_about_link();
+
+    // —— 设置页·工具卡片：用 Bill/iTerm.app 执行 Bill/123 ——
+    // Settings page, tools card: run Bill/123 through Bill/iTerm.app
+    Rect tool_run_rect_;        // “运行”按钮矩形
+    bool hover_tool_run_ = false;
+    std::string tool_status_;   // 状态文字：正在启动 / 已请求 iTerm / 失败原因
+    // 子进程的启动结果：后台线程填写，主线程在 update() 里轮询
+    // Result written by the worker thread and polled from update()
+    struct ToolResult {
+        std::atomic<bool> finished{false};
+        std::mutex mutex;
+        std::string error;      // 空 = 成功（读取前需持锁）
+    };
+    std::shared_ptr<ToolResult> tool_result_;
+    // 运行 Bill 目录里的工具（路径相对可执行文件向上查找）
+    // Run the tool in the Bill folder (resolved upwards from the executable)
+    void run_bill_tool();
 };

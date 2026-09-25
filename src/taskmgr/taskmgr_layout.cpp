@@ -79,6 +79,33 @@ bool TaskManager::update(float mx, float my, bool mouse_down, bool mouse_pressed
         repaint = true;
     }
 
+    // 工具启动（子进程）已完成：把结果写回设置页的状态文字并重绘
+    // The background osascript finished: publish the result to the settings card
+    if (tool_result_ && tool_result_->finished.load()) {
+        std::string error;
+        {
+            std::lock_guard<std::mutex> lock(tool_result_->mutex);
+            error = tool_result_->error;
+        }
+        tool_status_ = error.empty()
+            ? std::string(sys::tr("已让 iTerm 新建窗口执行 123", "Asked iTerm to run 123 in a new window"))
+            : std::string(sys::tr("启动失败：", "Failed: ")) + error;
+        tool_result_.reset();
+        repaint = true;
+    }
+
+    // 悬停状态快照：鼠标移动导致的高亮变化也要重绘（否则要等到下次数据刷新才更新）
+    // Snapshot hover state so cursor movement over hoverable items repaints the frame
+    // （导航项本身没有悬停样式，不参与比较，避免无谓重绘）
+    const int prev_hover_dev = hover_dev_;
+    const int prev_hover_setting = hover_setting_;
+    const int prev_hover_row = hover_proc_row_;
+    const bool prev_hover_reset = hover_reset_;
+    const bool prev_hover_about = hover_about_link_;
+    const bool prev_hover_tool = hover_tool_run_;
+    const bool prev_hover_group_front = hover_group_front_;
+    const bool prev_hover_group_bg = hover_group_bg_;
+
     // 结束进程按钮矩形：进程页顶部栏右侧（draw_sidebar 中每帧赋值；此处兜底保证首帧可命中）
     // Ensure the end-process button rect is valid even before the first draw
     if (endbtn_rect_.w <= 0 && w_ > 0) {
@@ -142,13 +169,15 @@ bool TaskManager::update(float mx, float my, bool mouse_down, bool mouse_pressed
     hover_dev_ = -1;
     for (int i = 0; i < (int)layout_.dev_items.size(); ++i)
         if (hit(layout_.dev_items[i], mx, my)) { hover_dev_ = i; break; }
-    // 设置页：选项与“恢复默认”按钮悬停（命中矩形由设置面板在绘制时重建）
+    // 设置页：选项 / “运行”按钮 / “恢复默认”按钮悬停（命中矩形由设置面板在绘制时重建）
     hover_setting_ = -1;
     hover_reset_ = false;
+    hover_tool_run_ = false;
     if (page_ == Page::Settings) {
         for (int i = 0; i < (int)setting_hits_.size(); ++i)
             if (hit(setting_hits_[i].rc, mx, my)) { hover_setting_ = i; break; }
         hover_reset_ = hit(reset_rect_, mx, my);
+        hover_tool_run_ = hit(tool_run_rect_, mx, my);
     }
     // 关于页：项目主页链接悬停
     hover_about_link_ = (page_ == Page::About) && hit(about_link_rect_, mx, my);
@@ -158,10 +187,13 @@ bool TaskManager::update(float mx, float my, bool mouse_down, bool mouse_pressed
         if (hover_nav_ >= 0) { page_ = (Page)hover_nav_; repaint = true; }
         // 性能页切换设备
         else if (page_ == Page::Overview && hover_dev_ >= 0) dev_sel_ = hover_dev_;
-        // 设置页：选中某个选项 / 恢复默认设置
+        // 设置页：选中某个选项 / 运行 Bill 工具 / 恢复默认设置
         else if (page_ == Page::Settings) {
             if (hover_setting_ >= 0) {
                 apply_setting(setting_hits_[hover_setting_].row, setting_hits_[hover_setting_].option);
+                repaint = true;
+            } else if (hover_tool_run_) {
+                run_bill_tool();
                 repaint = true;
             } else if (hover_reset_) {
                 reset_settings();
@@ -285,6 +317,17 @@ bool TaskManager::update(float mx, float my, bool mouse_down, bool mouse_pressed
             if (!found) { sel_pid_ = -1; sel_proc_row_ = -1; }
         }
     }
+    // 悬停高亮变化也要重绘：鼠标移动到选项/按钮/进程行上时立即反馈
+    // Hover highlight changes repaint the frame so the feedback is immediate
+    repaint = repaint ||
+        hover_dev_ != prev_hover_dev ||
+        hover_setting_ != prev_hover_setting ||
+        hover_proc_row_ != prev_hover_row ||
+        hover_reset_ != prev_hover_reset ||
+        hover_about_link_ != prev_hover_about ||
+        hover_tool_run_ != prev_hover_tool ||
+        hover_group_front_ != prev_hover_group_front ||
+        hover_group_bg_ != prev_hover_group_bg;
     return repaint;
 }
 

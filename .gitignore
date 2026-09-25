@@ -13,6 +13,10 @@ maindiff.txt
 dist/
 *.dmg
 
+# 本地实验目录：内含 iTerm.app 拷贝与自建可执行文件，体积很大且不入仓库
+# Local playground (bundled iTerm.app copy + ad-hoc executable), not for the repo
+Bill/
+
 # macOS
 .DS_Store
 
