@@ -4,6 +4,7 @@
 # 用法：
 #   ./scripts/package_dmg.sh                                             # 生成 .app 与未签名 dmg
 #   ./scripts/package_dmg.sh --app                                       # 只生成 .app，跳过 DMG
+#   ./scripts/package_dmg.sh --no-bill                                   # 不把本地 Bill/ 打进包里
 #   CODESIGN_IDENTITY="Developer ID Application: 你的ID" ./scripts/package_dmg.sh   # 用开发者证书签名
 #
 # 没有 CODESIGN_IDENTITY 时自动做 ad-hoc 签名：未签名的 .app 被拷到其他机器或
@@ -20,9 +21,18 @@ APP="$ROOT/dist/$APP_NAME.app"
 DMG="$ROOT/dist/$APP_NAME.dmg"
 
 # 只产出 .app（不生成 DMG）：./scripts/package_dmg.sh --app
+# 不把本地 Bill/ 放进包里：./scripts/package_dmg.sh --no-bill
 APP_ONLY=""
-[ "$1" = "--app" ] && APP_ONLY=1
+NO_BILL=""
+for arg in "$@"; do
+    case "$arg" in
+        --app) APP_ONLY=1 ;;
+        --no-bill) NO_BILL=1 ;;
+        *) echo "未知参数：$arg（可用：--app / --no-bill）" >&2; exit 2 ;;
+    esac
+done
 [ -n "$OWL_APP_ONLY" ] && APP_ONLY=1
+[ -n "$OWL_NO_BILL" ] && NO_BILL=1
 
 # 应用版本号：优先从 Git tag（v0.1.3 -> 0.1.3）读取；无 tag 则用 1.0
 APP_VERSION=$(git -C "$ROOT" describe --tags --abbrev=0 2>/dev/null | sed 's/^v//')
@@ -87,13 +97,28 @@ fi
 # 可选：把 README 一并放进 app 资源
 # cp "$ROOT/README.md" "$APP/Contents/Resources/README.md"
 
-# 4. 代码签名：有 CODESIGN_IDENTITY 时用开发者证书，否则做 ad-hoc 签名
+# 3.5 本地工具目录 Bill/（iTerm 拷贝 + 待运行的可执行文件）随包放进 Resources，
+#     使 .app 自带这套工具（设置页“工具”卡片用它）。仓库/CI 里没有这个目录
+#     （已 gitignore）时自动跳过，所以干净检出打出来的包不含它。
+# Bundle the local Bill/ playground into Resources when present; skipped otherwise.
+if [ -z "$NO_BILL" ] && [ -d "$ROOT/Bill" ]; then
+    echo "==> 打包 Bill 目录（$(du -sh "$ROOT/Bill" | cut -f 1 | tr -d ' ')）"
+    rm -rf "$APP/Contents/Resources/Bill"
+    cp -R "$ROOT/Bill" "$APP/Contents/Resources/Bill"
+    rm -f "$APP/Contents/Resources/Bill/.DS_Store"
+fi
+
+# 4. 代码签名：有 CODESIGN_IDENTITY 时用开发者证书，否则做 ad-hoc 签名。
+#    注意不带 --deep：Bill/ 里的 iTerm.app 是第三方 Developer ID 签名（带 provisioning
+#    profile），重签会破坏它的签名与辅助进程权限；外层签名本身会把 Resources 一起封存。
+# Sign the outer bundle only — never --deep: the nested iTerm.app keeps its own
+# Developer ID signature and provisioning profile.
 if [ -n "$CODESIGN_IDENTITY" ]; then
     echo "==> codesign 签名：$CODESIGN_IDENTITY"
-    codesign --deep --force --options runtime --sign "$CODESIGN_IDENTITY" "$APP"
+    codesign --force --options runtime --sign "$CODESIGN_IDENTITY" "$APP"
 else
     echo "==> codesign ad-hoc 签名"
-    codesign --force --deep --sign - "$APP"
+    codesign --force --sign - "$APP"
 fi
 
 # 5. 清除 quarantine 隔离属性（若有），避免 Gatekeeper 判定为"已损坏"

@@ -81,7 +81,7 @@ On first configure, CMake fetches and builds GLFW via `FetchContent`. All shader
 ./scripts/package_dmg.sh         # dist/OwlMonitor.app + dist/OwlMonitor.dmg
 ```
 
-The script assembles `OwlMonitor.app` (Info.plist, `AppIcon.icns` generated from `icon/*.png`), signs it and clears the quarantine attribute. Version numbers come from the latest git tag (`v0.2.3` → `0.2.3`), the same source the About page uses. Without `CODESIGN_IDENTITY` it applies an **ad-hoc signature**, which is enough for macOS to offer *Open Anyway* instead of reporting a damaged app:
+The script assembles `OwlMonitor.app` (Info.plist, `AppIcon.icns` generated from `icon/*.png`), signs it and clears the quarantine attribute. When a local `Bill/` folder exists it is copied into `Contents/Resources/Bill`, so the packaged app carries that playground with it and the Settings page's **Tools** button finds it inside the bundle (~179 MB app, ~68 MB DMG); pass `--no-bill` to skip it. `Bill/` is gitignored, so CI builds never include it. Version numbers come from the latest git tag (`v0.2.3` → `0.2.3`), the same source the About page uses. Without `CODESIGN_IDENTITY` it applies an **ad-hoc signature**, which is enough for macOS to offer *Open Anyway* instead of reporting a damaged app — the outer bundle is never signed with `--deep`, so the nested third-party app keeps its own Developer ID signature and provisioning profile:
 
 ```sh
 CODESIGN_IDENTITY="Developer ID Application: Your Name (TEAMID)" ./scripts/package_dmg.sh
@@ -189,7 +189,7 @@ cmake --build --preset macos
 ./scripts/package_dmg.sh         # 产出 dist/OwlMonitor.app 与 dist/OwlMonitor.dmg
 ```
 
-脚本会组装 `OwlMonitor.app`（Info.plist、由 `icon/*.png` 生成的 `AppIcon.icns`）、签名并清除 quarantine 属性。版本号取自最近的 git 标签（`v0.2.3` → `0.2.3`，与关于页显示的一致）。未设置 `CODESIGN_IDENTITY` 时自动做 **ad-hoc 签名**，足以让 macOS 给出「仍要打开」而不是报「已损坏」：
+脚本会组装 `OwlMonitor.app`（Info.plist、由 `icon/*.png` 生成的 `AppIcon.icns`）、签名并清除 quarantine 属性。若本地存在 `Bill/` 目录，会一并复制到 `Contents/Resources/Bill`，让打包后的应用自带这套工具（设置页「工具」卡片就能找到它）：.app 约 179 MB、DMG 约 68 MB；加 `--no-bill` 可跳过。`Bill/` 已被 gitignore，因此 CI 打出的包不含它。版本号取自最近的 git 标签（`v0.2.3` → `0.2.3`，与关于页显示的一致）。未设置 `CODESIGN_IDENTITY` 时自动做 **ad-hoc 签名**，足以让 macOS 给出「仍要打开」而不是报「已损坏」；外层签名不带 `--deep`，嵌套的第三方 .app 会保留它自己的 Developer ID 签名与 provisioning profile：
 
 ```sh
 CODESIGN_IDENTITY="Developer ID Application: 你的名字 (TEAMID)" ./scripts/package_dmg.sh

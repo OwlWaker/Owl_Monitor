@@ -146,27 +146,39 @@ constexpr const char* kBillDir = "Bill";
 constexpr const char* kBillApp = "iTerm.app";
 constexpr const char* kBillTool = "123";
 
-// 定位 Bill 目录：从可执行文件所在目录与当前工作目录分别向上查找。
-// 这样开发时（target/owl_monitor）与打包后（dist/OwlMonitor.app/Contents/MacOS）都能找到。
-// Locate the Bill folder by walking up from the executable and the working directory,
-// so it is found both when running the raw binary and the packaged .app.
+// 定位 Bill 目录，候选起点按优先级排列：
+//   1) .app/Contents/Resources（package_dmg.sh 会把 Bill 放进 app 资源，包里自带）
+//   2) 可执行文件所在目录及其上级（开发时是 target/.. 即仓库根；也是 Bill 与 .app 并列的情况）
+//   3) 当前工作目录及其上级
+// 每个起点先看自己下面，再逐级向上最多 6 层。
+// Locate the Bill folder: the .app Resources first, then upwards from the executable and
+// the working directory, so both the raw binary and the packaged app find it.
 std::filesystem::path find_bill_dir() {
     std::vector<std::filesystem::path> starts;
+    std::filesystem::path exe_dir;
     char exe_path[PATH_MAX] = {0};
     uint32_t exe_size = sizeof(exe_path);
     if (_NSGetExecutablePath(exe_path, &exe_size) == 0) {
         std::error_code ec;
         const auto resolved = std::filesystem::canonical(exe_path, ec);
-        if (!ec) starts.push_back(resolved.parent_path());
+        if (!ec) exe_dir = resolved.parent_path();
     }
-    std::error_code ec;
-    const auto cwd = std::filesystem::current_path(ec);
-    if (!ec) starts.push_back(cwd);
+    if (!exe_dir.empty()) {
+        starts.push_back(exe_dir / ".." / "Resources");  // .app 内的 Bill
+        starts.push_back(exe_dir);
+    }
+    std::error_code cwd_ec;
+    const auto cwd = std::filesystem::current_path(cwd_ec);
+    if (!cwd_ec) starts.push_back(cwd);
 
-    // 向上最多 6 层（.app 内置可执行文件需要跨 Contents/MacOS/OwlMonitor.app/…）
-    for (auto dir : starts) {
+    for (const auto& start : starts) {
+        std::filesystem::path dir = start;
         for (int depth = 0; depth < 6 && !dir.empty(); ++depth) {
-            if (std::filesystem::exists(dir / kBillDir / kBillApp)) return dir / kBillDir;
+            if (std::filesystem::exists(dir / kBillDir / kBillApp)) {
+                std::error_code ec;
+                const auto normalized = std::filesystem::weakly_canonical(dir / kBillDir, ec);
+                return ec ? dir / kBillDir : normalized;   // 归一化后的路径更利于状态栏显示
+            }
             dir = dir.parent_path();
         }
     }
