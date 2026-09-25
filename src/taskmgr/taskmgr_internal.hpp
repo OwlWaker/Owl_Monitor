@@ -91,7 +91,7 @@ namespace theme {
 constexpr float kSidebarW = 172.0f;
 constexpr float kPageTitleH = 72.0f;
 constexpr float kTopNavH = 32.0f;    // 顶部导航栏高度
-constexpr float kNavItemW = 132.0f;  // 顶部导航项宽度
+constexpr float kNavItemW = 118.0f;  // 顶部导航项宽度（四个导航项需容纳较长英文标签）
 constexpr float kToolH = 46.0f;      // 进程页自绘工具行高度
 
 // 按使用率返回颜色（<50% 绿，<85% 黄，否则红）

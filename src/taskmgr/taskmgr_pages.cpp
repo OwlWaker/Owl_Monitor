@@ -18,30 +18,40 @@ void platform_set_end_button_visible(bool visible);
 // 界面语言翻译帮助（由 sys/system.hpp 提供，跟随系统语言）
 using ::sys::tr;
 
-// 页面绘制：侧边栏导航 / 性能页（设备列表 + 详情）/ 进程页（分组列表）。
-// Page drawing: sidebar nav, overview page (device list + detail), processes page.
+namespace {
+// 顶部导航项标签（顺序与 TaskManager::Page / UiLayout::nav 一致）
+// Top nav labels; the order matches TaskManager::Page and UiLayout::nav
+const char* const kNavLabelsZh[kNavCount] = {"性能", "进程", "设置", "关于"};
+const char* const kNavLabelsEn[kNavCount] = {"Performance", "Processes", "Settings", "About"};
+}
+
+// 页面绘制：顶部导航栏 / 性能页（设备列表 + 详情）/ 进程页（分组列表）/ 设置页 / 关于页。
+// Page drawing: navbar, overview page, processes page, settings page and about page.
 
 void TaskManager::draw(Renderer& r) {
     // 同步系统深浅色模式，刷新当前配色（运行中切换也实时跟随）
     theme::update();
-    // 先铺满内容区背景，再画左侧侧边栏与当前页面
+    // 先铺满窗口背景，再画顶部导航栏与当前页面
     r.draw_rect(Rect{0, 0, w_, h_}, kNavBg);
     draw_sidebar(r);
-    if (page_ == Page::Overview) overview_.draw(r);
-    else processes_.draw(r);
+    switch (page_) {
+        case Page::Overview:  overview_.draw(r);  break;
+        case Page::Processes: processes_.draw(r); break;
+        case Page::Settings:  settings_.draw(r);  break;
+        case Page::About:     about_.draw(r);     break;
+    }
 }
 
-// 左侧侧边栏导航（Win11 风格）：顶部 Logo 区 + 图标/文字导航项，选中项高亮。
-// 导航项内部由 Row 容器排布（图标方块 + 文字），无硬编码偏移。
-// Left sidebar navigation (Win11 style): a logo header plus icon/text nav items;
-// each nav item's inside is laid out by a Row container (icon block + label).
+// 顶部导航栏（Win11 风格）：红绿灯留白 + 标题 + 页面导航项；选中项高亮。
+// 导航项内部由 Row 容器排布，无硬编码偏移。
+// Top navbar (Win11 style): traffic-light gap, title and the page nav items.
 void TaskManager::draw_sidebar(Renderer& r) {
     // 顶部导航栏（横向，自绘标题栏）
     layout_.sidebar = Rect{0, 0, w_, kTopNavH};
     r.draw_rect(layout_.sidebar, kNavBg);
     r.draw_rect(Rect{0, kTopNavH - 1, w_, 1}, kDivider);
 
-    // 顶部栏元素矩形（与 layout 一致）
+    // 顶部栏元素矩形（与 UiLayout::compute 用同一套弹性容器；导航项矩形直接取自布局层）
     fl::Flex f;
     f.dir = fl::Dir::Row;
     f.pad = {0, 4, 8, 4};
@@ -49,20 +59,11 @@ void TaskManager::draw_sidebar(Renderer& r) {
     f.items = {{.size = 72}, {.size = 120}, {.size = 110}, {.flex = 1}, {.size = 220}};
     auto rc = f.layout(layout_.sidebar);
     const Rect title_rc = rc[1], endbtn_rc = rc[2], search_rc = rc[4];
-    const Rect nav_box = rc[3];
-    // nav_box 内：只放两个导航项（性能/进程），居中
-    fl::Flex nf;
-    nf.dir = fl::Dir::Row;
-    nf.justify = fl::Justify::Center;
-    nf.gap = 4;
-    nf.items = {{.size = kNavItemW}, {.size = kNavItemW}};
-    auto nrc = nf.layout(nav_box);
-    layout_.nav_perf = nrc[0];
-    layout_.nav_proc = nrc[1];
 
-    // sidebar 大框：只包住两个导航项（性能/进程），上下各留 2px
-    const float sb_w = kNavItemW + nf.gap + kNavItemW;
-    const Rect sb_box{nrc[0].x, nav_box.y - 2, sb_w, nav_box.h + 4};
+    // sidebar 大框：包住全部导航项，上下各留 2px
+    const Rect& first = layout_.nav[0];
+    const Rect& last = layout_.nav_at(kNavCount - 1);
+    const Rect sb_box{first.x, first.y - 2, last.x + last.w - first.x, first.h + 4};
     r.draw_rounded_rect(sb_box, 12, kCardBg);
     r.draw_rounded_outline(sb_box, 12, kBorder, 1);
 
@@ -85,18 +86,18 @@ void TaskManager::draw_sidebar(Renderer& r) {
 #endif
     }
 
-    // 白色选中矩形：随 nav_anim_ 在两个导航项之间平滑移动
-    const float sel_x = layout_.nav_perf.x + (layout_.nav_proc.x - layout_.nav_perf.x) * nav_anim_;
+    // 白色选中矩形：随 nav_anim_ 在导航项之间平滑移动（各项等宽等距，按序号插值即可）
+    const Rect& last_nav = layout_.nav_at(kNavCount - 1);
+    const float sel_x = first.x + (last_nav.x - first.x) * (nav_anim_ / (float)(kNavCount - 1));
     const float sel_h = kTopNavH - 8;
     const float sel_y = (kTopNavH - sel_h) * 0.5f;
-    r.draw_rounded_rect(Rect{sel_x, sel_y, layout_.nav_perf.w, sel_h}, 16, Color{1.0f, 1.0f, 1.0f, 0.92f});
+    r.draw_rounded_rect(Rect{sel_x, sel_y, first.w, sel_h}, 16, Color{1.0f, 1.0f, 1.0f, 0.92f});
 
     // 导航项：仅文字，水平居中；选中项文字用深色（白底可读）
-    auto draw_nav = [&](Rect rc, const std::string& label, bool active, bool hover) {
-        (void)hover;
+    auto draw_nav = [&](Rect rc, const std::string& label, bool active) {
         fl::Flex nf;
         nf.dir = fl::Dir::Row;
-        nf.pad = {12, 0, 12, 0};
+        nf.pad = {8, 0, 8, 0};
         nf.align = fl::Align::Center;
         nf.justify = fl::Justify::Center;
         nf.items = {{.flex = 1, .self = fl::Align::Center}};
@@ -104,11 +105,12 @@ void TaskManager::draw_sidebar(Renderer& r) {
         const Color txt = active ? Color{0.12f, 0.12f, 0.13f, 1.0f} : kSubText;
         draw_text_in_rect(r, in[0], label, 14, txt, 1);
     };
-    draw_nav(layout_.nav_perf, tr("性能", "Performance"), page_ == Page::Overview, hover_nav_perf_);
-    draw_nav(layout_.nav_proc, tr("进程", "Processes"), page_ == Page::Processes, hover_nav_proc_);
+    for (int i = 0; i < kNavCount; ++i) {
+        draw_nav(layout_.nav[i], tr(kNavLabelsZh[i], kNavLabelsEn[i]), page_index(page_) == i);
+    }
 
 #if defined(__APPLE__)
-    // 仅进程页显示原生搜索输入框与结束进程按钮，性能页隐藏
+    // 仅进程页显示原生搜索输入框与结束进程按钮，其余页面隐藏
     // Show the native search field / end button only on the processes page.
     platform_set_search_field_visible(page_ == Page::Processes);
     platform_set_end_button_visible(page_ == Page::Processes);

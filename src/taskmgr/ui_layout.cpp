@@ -2,10 +2,10 @@
 #include "taskmgr/layout.hpp"           // fl 弹性布局引擎
 #include "taskmgr/taskmgr_internal.hpp" // 布局常量 kTopNavH / kNavItemW
 
-// 布局：顶部横向导航栏 + 下方内容区；侧边栏内排列两个导航项，
+// 布局：顶部横向导航栏 + 下方内容区；导航栏内排列四个导航项，
 // 性能页在内容区再分设备列表（左）与详情（右）。
 // 全部由弹性容器（fl::Flex）推导，不写死坐标偏移。
-// Layout: top navbar + content below; the top bar holds two nav items, and the
+// Layout: top navbar + content below; the top bar holds four nav items, and the
 // performance page splits the content into a device list and a detail area.
 // All rects are derived by flex containers instead of hardcoded offsets.
 void UiLayout::compute(float w, float h) {
@@ -21,15 +21,15 @@ void UiLayout::compute(float w, float h) {
         f.items = {{.size = 72}, {.size = 120}, {.size = 110}, {.flex = 1}, {.size = 220}};
         auto rc = f.layout(Rect{0, 0, w, kTopNavH});
         const Rect nav_box = rc[3];
-        // nav_box 内：只放两个导航项（性能/进程），居中
+        // nav_box 内：四个导航项（性能/进程/设置/关于），居中
         fl::Flex nf;
         nf.dir = fl::Dir::Row;
         nf.justify = fl::Justify::Center;
         nf.gap = 4;
-        nf.items = {{.size = kNavItemW}, {.size = kNavItemW}};
+        nf.items.resize(kNavCount);
+        for (int i = 0; i < kNavCount; ++i) { nf.items[i].size = kNavItemW; }
         auto nrc = nf.layout(nav_box);
-        nav_perf = nrc[0];
-        nav_proc = nrc[1];
+        for (int i = 0; i < kNavCount; ++i) nav[i] = nrc[i];
     }
 
     // 性能页内容：Row 容器（设备列表固定宽 + 详情弹性填满，无标题栏）

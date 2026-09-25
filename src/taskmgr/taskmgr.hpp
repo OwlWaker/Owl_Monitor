@@ -11,15 +11,19 @@
 #include <string>
 #include <vector>
 
-// 任务管理器界面：顶部横向导航栏 + 两个页面。
-//  - 概览页：下方以卡片形式展示 CPU / 内存 / 进程数等总体信息；
-//  - 进程页：下方以列表形式展示进程（名称、PID、CPU、内存）。
-// 直接使用 Renderer 的绘制 API，不依赖旧的节点树 UI 系统。
-// Task manager UI: a top horizontal navbar plus two pages (overview cards / process list),
-// drawn directly with the Renderer API.
+// 任务管理器界面：顶部横向导航栏 + 四个页面。
+//  - 性能页：下方以卡片形式展示 CPU / 内存 / 磁盘 / GPU 与图表；
+//  - 进程页：下方以列表形式展示进程（名称、PID、CPU、内存、磁盘）；
+//  - 设置页：可调刷新间隔与结束进程等待时间；
+//  - 关于页：应用信息、技术栈与运行环境。
+// 直接使用 Renderer 的绘制 API。
+// Task manager UI: a top horizontal navbar plus four pages (performance charts / process
+// list / settings / about), drawn directly with the Renderer API.
 class TaskManager {
     friend struct OverviewPanel;
     friend struct ProcessesPanel;
+    friend struct SettingsPanel;
+    friend struct AboutPanel;
 public:
     // 初始化系统采样器并预热快照
     // Initialize the system sampler and warm up its snapshot
@@ -48,8 +52,12 @@ public:
     void draw(Renderer& renderer);
 
 private:
-    // 页面类型
-    enum class Page { Overview, Processes };
+    // 页面类型（顺序必须与顶部导航项一致：0 性能 / 1 进程 / 2 设置 / 3 关于）
+    // Page kind; the order matches the top navbar items
+    enum class Page { Overview, Processes, Settings, About };
+    // 页面序号（导航命中测试与选中滑块动画使用）
+    // Page index, used by nav hit testing and the sliding selection pill
+    static int page_index(Page p) { return (int)p; }
 
     // 重新计算各区域矩形
     // Recompute the layout rects
@@ -59,12 +67,12 @@ private:
     // 左侧侧边栏导航（Win11 风格：图标 + 文字）
     void draw_sidebar(Renderer& r);
 
-    // 窗口尺寸与布局（Win11：左侧侧边栏 + 内容区）
+    // 窗口尺寸与布局（Win11：顶部导航栏 + 内容区）
     float w_ = 0, h_ = 0;
     UiLayout layout_;          // 布局几何（各区域矩形）
-    // 侧边栏导航项悬停状态
-    bool hover_nav_perf_ = false, hover_nav_proc_ = false;
-    float nav_anim_ = 0;  // 顶部导航选中指示位置（0=性能，1=进程），用于白色矩形滑动动画
+    // 顶部导航项悬停序号（-1 = 无）
+    int hover_nav_ = -1;
+    float nav_anim_ = 0;  // 顶部导航选中指示位置（0=性能 … kNavCount-1=关于），白色矩形滑动动画
     float press_mx_ = 0, press_my_ = 0;  // 最近按下点（用于顶部栏拖动判定）
     bool dragging_win_ = false;          // 本帧已触发窗口拖动
     // 性能页：选中设备索引 0=CPU 1=内存 2=磁盘 3=GPU
@@ -87,10 +95,12 @@ private:
     // 图表绘制模块（引用历史与总体数据）
     // Chart drawing module (references history & overview data)
     Charts charts_{hist_, ov_};
-    // 页面绘制面板（性能页 / 进程页）
-    // Page drawing panels (overview / processes)
+    // 页面绘制面板（性能页 / 进程页 / 设置页 / 关于页）
+    // Page drawing panels (overview / processes / settings / about)
     OverviewPanel overview_{*this};
     ProcessesPanel processes_{*this};
+    SettingsPanel settings_{*this};
+    AboutPanel about_{*this};
 
     // 结束进程：顶部栏按钮矩形、选中 PID 与确认框流程图状态
     // End process: top-bar button rect, selected PID and the confirm-dialog state machine
@@ -127,4 +137,30 @@ private:
     Rect search_rect_;              // 搜索框矩形（用于定位原生输入框）
     std::string search_text_;       // 搜索关键字
     bool search_changed_ = false;   // 搜索关键字是否变化（标记需重绘）
+
+    // —— 设置页：可调项与交互状态 ——
+    // Settings page: adjustable values and interaction state
+    float perf_interval_ = 1.0f;   // 性能页/历史刷新间隔（秒）
+    float proc_interval_ = 2.0f;   // 进程列表刷新间隔（秒）
+    float end_wait_ = 2.0f;        // 发 SIGTERM 后等待退出的时间（秒），超时提示强制结束
+    // 设置项选项的命中矩形（绘制时重建；row 与 option 由设置页的选项表定义）
+    struct SettingHit { Rect rc; int row; int option; };
+    std::vector<SettingHit> setting_hits_;
+    int hover_setting_ = -1;       // 悬停的选项在 setting_hits_ 中的下标（-1 = 无）
+    Rect reset_rect_;              // “恢复默认设置”按钮矩形
+    bool hover_reset_ = false;     // 悬停在重置按钮上
+    // 应用某个设置项（row/option 取自 setting_hits_）
+    // Apply a setting option; row/option come from setting_hits_
+    void apply_setting(int row, int option);
+    // 恢复默认设置
+    // Restore the default settings
+    void reset_settings();
+
+    // —— 关于页：项目主页链接按钮 ——
+    // About page: the project-home link button
+    Rect about_link_rect_;
+    bool hover_about_link_ = false;
+    // 打开项目主页（用系统默认浏览器）
+    // Open the project home page in the default browser
+    void open_about_link();
 };

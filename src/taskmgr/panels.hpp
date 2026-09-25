@@ -24,3 +24,19 @@ struct ProcessesPanel {
     explicit ProcessesPanel(TaskManager& o) : owner_(o) {}
     void draw(Renderer& r);
 };
+
+// 设置页面板：刷新间隔与结束进程等待时间等可调项（分段选项）。
+// Settings panel: adjustable refresh intervals and the end-process wait time.
+struct SettingsPanel {
+    TaskManager& owner_;
+    explicit SettingsPanel(TaskManager& o) : owner_(o) {}
+    void draw(Renderer& r);
+};
+
+// 关于页面板：应用信息、技术栈与运行环境。
+// About panel: application info, tech stack and runtime environment.
+struct AboutPanel {
+    TaskManager& owner_;
+    explicit AboutPanel(TaskManager& o) : owner_(o) {}
+    void draw(Renderer& r);
+};

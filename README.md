@@ -23,7 +23,7 @@ OwlMonitor draws inspiration from the Windows 11 Task Manager: it groups process
 ## Features
 
 ### Top navigation
-- **Horizontal top navbar** with **Performance** / **Processes** pages
+- **Horizontal top navbar** with **Performance** / **Processes** / **Settings** / **About** pages
 - Selected item is a **white rounded rect** with a **smooth sliding animation**
 - Borderless window: **transparent title bar + native traffic lights** (close / minimize / zoom)
 - Drag the window by the **top bar**
@@ -42,6 +42,17 @@ OwlMonitor draws inspiration from the Windows 11 Task Manager: it groups process
 - **Scrollbar + mouse-wheel clamping** (no blank space after collapsing groups)
 - **End process**: selecting a row reveals a **native AppKit Liquid Glass `NSButton`** in the top bar; it shows a native confirmation sheet, first requests a graceful exit (SIGTERM), then offers a force end (SIGKILL) if it doesn't exit in time
 - **Dark / light theme** (follows system) and **interface language follows system**
+
+### Settings page
+- **Refresh intervals** as segmented options: performance page 0.5 / 1 / 2 / 5 s, process list 1 / 2 / 5 / 10 s
+- **End-process wait time** (1 / 2 / 5 / 10 s) before the force-quit offer kicks in
+- Shows the active theme (follows the system) and offers **Reset to defaults**
+- Values apply immediately; they are kept for the current session only (not persisted yet)
+
+### About page
+- Application name, **version** (taken from the latest git tag at build time) and license
+- **Tech stack** and **runtime environment** (macOS version, chip, physical/logical cores, memory, GPU)
+- A button that opens the **GitHub project page** in the default browser
 
 ## Tech stack
 
@@ -71,7 +82,7 @@ src/
 ├── platform/                   # platform abstraction (macOS Cocoa); platform_alert.mm native alert
 ├── render/                     # Metal renderer + font renderer + MSL shader source
 ├── sys/                        # system sampling (process/CPU/memory/GPU/icon/frontmost)
-└── taskmgr/                    # task-manager UI (layout/pages/charts/util)
+├── taskmgr/                    # task-manager UI (layout/pages/charts/panels/settings/about)
 ```
 
 ## Known limitations
@@ -107,7 +118,7 @@ OwlMonitor 借鉴 Windows 11 任务管理器的体验，把进程按 **应用 / 
 ## 特性
 
 ### 顶部导航
-- **横向顶部导航栏**：性能 / 进程 两个页面
+- **横向顶部导航栏**：性能 / 进程 / 设置 / 关于 四个页面
 - 选中项为**白色圆角矩形**，切换页面带**平滑滑动动画**
 - 无边框窗口：**透明标题栏 + 保留原生红绿灯**（关闭 / 最小化 / 缩放）
 - 可在**顶部栏按住拖动窗口**
@@ -126,6 +137,17 @@ OwlMonitor 借鉴 Windows 11 任务管理器的体验，把进程按 **应用 / 
 - **滚动条 + 滚轮滚动限位**（折叠分组后不会滚出空白）
 - **结束进程**：选中进程后顶部栏出现**原生 AppKit 液态玻璃按钮**；点击弹出系统原生确认框，先请求正常退出（SIGTERM），超时未退出可强制结束（SIGKILL）
 - **深浅色主题**（跟随系统）、**界面语言跟随系统**
+
+### 设置页
+- **刷新间隔**用分段选项调整：性能页 0.5 / 1 / 2 / 5 秒，进程列表 1 / 2 / 5 / 10 秒
+- **结束进程等待时间**（1 / 2 / 5 / 10 秒）：超过该时间仍未退出才会提示强制结束
+- 显示当前主题（跟随系统），并提供**恢复默认设置**按钮
+- 改完立即生效；目前只在本次运行内保留（尚未持久化到磁盘）
+
+### 关于页
+- 应用名称、**版本号**（构建期取自最近的 git 标签）与许可协议
+- **技术栈**与**运行环境**（macOS 版本、芯片、物理/逻辑核心、内存、GPU）
+- 一键用系统默认浏览器打开 **GitHub 项目主页**
 
 ## 技术栈
 
@@ -155,7 +177,7 @@ src/
 ├── platform/                   # 窗口/Surface/URL/时间等平台抽象；platform_alert.mm 原生弹窗（macOS Cocoa）
 ├── render/                     # Metal 渲染器 + 字体渲染器 + MSL 着色器源码
 ├── sys/                        # 系统信息采样（进程/CPU/内存/GPU/图标/前台应用）
-└── taskmgr/                    # 任务管理器 UI（布局/页码/图表/工具）
+└── taskmgr/                    # 任务管理器 UI（布局/页面/图表/面板/设置/关于）
 ```
 
 ## 已知限制

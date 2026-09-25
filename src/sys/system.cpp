@@ -527,4 +527,13 @@ bool process_exists(int pid) {
     return kill((pid_t)pid, 0) == 0;
 }
 
+// macOS 版本号（如 "27.0"）：kern.osproductversion
+// macOS version string, e.g. "27.0"
+std::string os_version() {
+    char buf[64] = {0};
+    size_t len = sizeof(buf);
+    if (sysctlbyname("kern.osproductversion", buf, &len, nullptr, 0) != 0) return std::string();
+    return std::string(buf);
+}
+
 }

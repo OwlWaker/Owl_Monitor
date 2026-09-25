@@ -91,11 +91,12 @@ bool TaskManager::update(float mx, float my, bool mouse_down, bool mouse_pressed
         endbtn_rect_ = rc[4];
     }
 
-    // 结束进程：轮询已发 SIGTERM 的进程是否已退出；超时仍存活则弹出"强制结束"确认 sheet
-    // Poll whether a SIGTERM'd process has exited; if still alive after the timeout, ask to force-kill it.
+    // 结束进程：轮询已发 SIGTERM 的进程是否已退出；超过设置页的等待时间仍存活则弹出"强制结束"确认 sheet
+    // Poll whether a SIGTERM'd process has exited; if still alive after the configured
+    // wait time, ask to force-kill it.
     if (pending_pid_ >= 0 && end_stage_ == EndStage::None) {
         pending_timer_ += dt;
-        if (pending_timer_ >= 2.0f) {
+        if (pending_timer_ >= end_wait_) {
             if (sys::process_exists(pending_pid_)) {
                 end_pid_ = pending_pid_;
                 end_msg_ = std::string(sys::tr("进程未退出，是否强制结束？", "The process did not exit. Force end?")) + " (PID " + std::to_string(end_pid_) + ")?";
@@ -114,10 +115,10 @@ bool TaskManager::update(float mx, float my, bool mouse_down, bool mouse_pressed
 
     // 结束进程流程：确认 sheet 由平台层以原生 NSAlert 异步弹出（非阻塞），无需在此拦截输入；
     // 结果通过 end_confirm_done 回调（主线程）继续，sheet 本身为模态会屏蔽窗口内交互。
-    // 顶部导航选中白色矩形滑动动画：指数平滑逼近目标索引
-    // Smoothly move the selection rectangle toward the target nav index
+    // 顶部导航选中白色矩形滑动动画：指数平滑逼近当前页面序号（0 性能 … 3 关于）
+    // Smoothly move the selection pill toward the current page index
     {
-        const float target = (page_ == Page::Overview) ? 0.0f : 1.0f;
+        const float target = (float)page_index(page_);
         constexpr float kNavSpeed = 14.0f;
         nav_anim_ += (target - nav_anim_) * std::min(1.0f, kNavSpeed * dt);
         if (std::fabs(nav_anim_ - target) < 0.001f) nav_anim_ = target;
@@ -133,20 +134,44 @@ bool TaskManager::update(float mx, float my, bool mouse_down, bool mouse_pressed
         platform_drag_window(mx, my);
     }
 
-    // 顶部导航项悬停与点击
-    hover_nav_perf_ = hit(layout_.nav_perf, mx, my);
-    hover_nav_proc_ = hit(layout_.nav_proc, mx, my);
+    // 顶部导航项悬停（性能/进程/设置/关于）
+    hover_nav_ = -1;
+    for (int i = 0; i < kNavCount; ++i)
+        if (hit(layout_.nav[i], mx, my)) { hover_nav_ = i; break; }
     // 性能页设备列表项悬停
     hover_dev_ = -1;
     for (int i = 0; i < (int)layout_.dev_items.size(); ++i)
         if (hit(layout_.dev_items[i], mx, my)) { hover_dev_ = i; break; }
+    // 设置页：选项与“恢复默认”按钮悬停（命中矩形由设置面板在绘制时重建）
+    hover_setting_ = -1;
+    hover_reset_ = false;
+    if (page_ == Page::Settings) {
+        for (int i = 0; i < (int)setting_hits_.size(); ++i)
+            if (hit(setting_hits_[i].rc, mx, my)) { hover_setting_ = i; break; }
+        hover_reset_ = hit(reset_rect_, mx, my);
+    }
+    // 关于页：项目主页链接悬停
+    hover_about_link_ = (page_ == Page::About) && hit(about_link_rect_, mx, my);
 
     if (mouse_pressed) {
-        // 切换页面
-        if (hit(layout_.nav_perf, mx, my)) page_ = Page::Overview;
-        else if (hit(layout_.nav_proc, mx, my)) page_ = Page::Processes;
+        // 切换页面：点中任一顶部导航项即跳转（悬停序号与导航项一一对应）
+        if (hover_nav_ >= 0) { page_ = (Page)hover_nav_; repaint = true; }
         // 性能页切换设备
         else if (page_ == Page::Overview && hover_dev_ >= 0) dev_sel_ = hover_dev_;
+        // 设置页：选中某个选项 / 恢复默认设置
+        else if (page_ == Page::Settings) {
+            if (hover_setting_ >= 0) {
+                apply_setting(setting_hits_[hover_setting_].row, setting_hits_[hover_setting_].option);
+                repaint = true;
+            } else if (hover_reset_) {
+                reset_settings();
+                repaint = true;
+            }
+        }
+        // 关于页：用系统浏览器打开项目主页
+        else if (page_ == Page::About && hover_about_link_) {
+            open_about_link();
+        }
     }
 
     // 进程页：分组折叠 + 进程行悬停/选中
@@ -209,10 +234,12 @@ bool TaskManager::update(float mx, float my, bool mouse_down, bool mouse_pressed
         if (scroll_ > max_scroll) scroll_ = max_scroll;
     }
 
-    // 低频刷新：性能页/总体/历史每 1 秒；进程列表每 2 秒
-    // Low-frequency refresh: overview/history every 1 s; process list every 2 s
+    // 低频刷新：性能页/总体/历史每 perf_interval_ 秒；进程列表每 proc_interval_ 秒
+    // （两个间隔都可在设置页调整，默认 1 秒 / 2 秒）
+    // Low-frequency refresh: overview/history and the process list use the intervals
+    // configured on the settings page (defaults: 1 s and 2 s).
     refresh_timer_ += dt;
-    if (refresh_timer_ >= 1.0f) {
+    if (refresh_timer_ >= perf_interval_) {
         refresh_timer_ = 0;
         repaint = true;   // 数据刷新，界面需更新
         sampler_.sample_overview(ov_);
@@ -246,7 +273,7 @@ bool TaskManager::update(float mx, float my, bool mouse_down, bool mouse_pressed
         ++hist_.sample_total;
     }
     proc_timer_ += dt;
-    if (proc_timer_ >= 2.0f) {
+    if (proc_timer_ >= proc_interval_) {
         proc_timer_ = 0;
         repaint = true;   // 进程列表更新
         sampler_.sample_procs(procs_);

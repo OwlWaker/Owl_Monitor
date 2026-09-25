@@ -46,6 +46,10 @@ struct ProcInfo {
 // Whether the system UI language is Chinese (macOS preferred language starts with zh)
 bool system_language_zh();
 
+// 读取 macOS 版本号（如 "27.0"），失败时返回空串
+// Read the macOS version string (e.g. "27.0"), or an empty string on failure
+std::string os_version();
+
 // 翻译帮助：系统语言为中文时返回 zh，否则返回 en
 // Translation helper: return zh when the system language is Chinese, else en
 inline const char* tr(const char* zh, const char* en) {

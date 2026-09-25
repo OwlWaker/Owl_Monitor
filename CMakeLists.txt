@@ -17,6 +17,7 @@ add_executable(owl_monitor
     src/taskmgr/taskmgr_util.cpp
     src/taskmgr/ui_layout.cpp
     src/taskmgr/panels.cpp
+    src/taskmgr/panels_settings.cpp
     src/taskmgr/theme.cpp
 
     src/render/renderer.cpp
@@ -34,6 +35,21 @@ add_executable(owl_monitor
 # The Metal backend is Objective-C++ with ARC; shaders are MSL source strings compiled
 # at runtime, so no SPIR-V toolchain is needed at build time.
 set_source_files_properties(src/render/metal_backend.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
+
+# 版本号：与打包脚本一致，取自 git 的最近标签（去掉前缀 v）；没有 git 时回退 dev。
+# 关于页用它显示版本；打包脚本也用同一个标签号。
+# Version: the latest git tag without the leading "v" (same source as package_dmg.sh),
+# falling back to "dev" when git/tags are unavailable.
+execute_process(COMMAND git -C "${CMAKE_SOURCE_DIR}" describe --tags --abbrev=0
+                OUTPUT_VARIABLE OWL_VERSION
+                OUTPUT_STRIP_TRAILING_WHITESPACE
+                ERROR_QUIET)
+if(NOT OWL_VERSION)
+    set(OWL_VERSION "dev")
+endif()
+string(REGEX REPLACE "^v" "" OWL_VERSION "${OWL_VERSION}")
+message(STATUS "OwlMonitor version: ${OWL_VERSION}")
+target_compile_definitions(owl_monitor PRIVATE OWL_VERSION="${OWL_VERSION}")
 
 target_include_directories(owl_monitor PRIVATE
     .
