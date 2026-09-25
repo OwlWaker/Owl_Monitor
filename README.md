@@ -74,6 +74,19 @@ cmake --build --preset macos
 
 On first configure, CMake fetches and builds GLFW via `FetchContent`. All shaders live in `src/render/shader_sources.hpp` as MSL source strings and are compiled at runtime, so no external shader files or build-time shader toolchain are needed. Building requires only the Xcode Command Line Tools and CMake.
 
+## Package (.app / DMG)
+
+```sh
+./scripts/package_dmg.sh --app   # dist/OwlMonitor.app only
+./scripts/package_dmg.sh         # dist/OwlMonitor.app + dist/OwlMonitor.dmg
+```
+
+The script assembles `OwlMonitor.app` (Info.plist, `AppIcon.icns` generated from `icon/*.png`), signs it and clears the quarantine attribute. Version numbers come from the latest git tag (`v0.2.3` → `0.2.3`), the same source the About page uses. Without `CODESIGN_IDENTITY` it applies an **ad-hoc signature**, which is enough for macOS to offer *Open Anyway* instead of reporting a damaged app:
+
+```sh
+CODESIGN_IDENTITY="Developer ID Application: Your Name (TEAMID)" ./scripts/package_dmg.sh
+```
+
 ## Directory structure
 
 ```
@@ -168,6 +181,19 @@ cmake --build --preset macos
 ```
 
 首次配置会通过 CMake `FetchContent` 下载并构建 GLFW。着色器全部以 MSL 源码字符串的形式内嵌在 `src/render/shader_sources.hpp`，运行时编译，因此既不需要外部着色器文件，也不需要构建期的着色器工具链。构建只需 Xcode Command Line Tools 与 CMake。
+
+## 打包（.app / DMG）
+
+```sh
+./scripts/package_dmg.sh --app   # 只产出 dist/OwlMonitor.app
+./scripts/package_dmg.sh         # 产出 dist/OwlMonitor.app 与 dist/OwlMonitor.dmg
+```
+
+脚本会组装 `OwlMonitor.app`（Info.plist、由 `icon/*.png` 生成的 `AppIcon.icns`）、签名并清除 quarantine 属性。版本号取自最近的 git 标签（`v0.2.3` → `0.2.3`，与关于页显示的一致）。未设置 `CODESIGN_IDENTITY` 时自动做 **ad-hoc 签名**，足以让 macOS 给出「仍要打开」而不是报「已损坏」：
+
+```sh
+CODESIGN_IDENTITY="Developer ID Application: 你的名字 (TEAMID)" ./scripts/package_dmg.sh
+```
 
 ## 目录结构
 

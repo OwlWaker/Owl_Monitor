@@ -2,11 +2,14 @@
 # 将构建产物 target/owl_monitor 打包为 OwlMonitor.app 与 OwlMonitor.dmg。
 #
 # 用法：
-#   ./scripts/package_dmg.sh                                             # 生成未签名 dmg
-#   CODESIGN_IDENTITY="Developer ID Application: 你的ID" ./scripts/package_dmg.sh   # 签名后打包
-#   ./scripts/package_dmg.sh --no-sheet                                   # 若见签名（keep 默认，占位）
+#   ./scripts/package_dmg.sh                                             # 生成 .app 与未签名 dmg
+#   ./scripts/package_dmg.sh --app                                       # 只生成 .app，跳过 DMG
+#   CODESIGN_IDENTITY="Developer ID Application: 你的ID" ./scripts/package_dmg.sh   # 用开发者证书签名
 #
-# 步骤：1) 组装 .app bundle + Info.plist  2) 可选 codesign 签名
+# 没有 CODESIGN_IDENTITY 时自动做 ad-hoc 签名：未签名的 .app 被拷到其他机器或
+# 从网络下载后，macOS 会直接报“已损坏”；ad-hoc 至少会给出“仍要打开”的选项。
+#
+# 步骤：1) 组装 .app bundle + Info.plist  2) 代码签名（开发者证书或 ad-hoc）
 #       3) 清除 quarantine 隔离属性      4) 用 create-dmg / hdiutil 生成 DMG
 set -e
 
@@ -15,6 +18,11 @@ BIN="$ROOT/target/owl_monitor"
 APP_NAME="OwlMonitor"
 APP="$ROOT/dist/$APP_NAME.app"
 DMG="$ROOT/dist/$APP_NAME.dmg"
+
+# 只产出 .app（不生成 DMG）：./scripts/package_dmg.sh --app
+APP_ONLY=""
+[ "$1" = "--app" ] && APP_ONLY=1
+[ -n "$OWL_APP_ONLY" ] && APP_ONLY=1
 
 # 应用版本号：优先从 Git tag（v0.1.3 -> 0.1.3）读取；无 tag 则用 1.0
 APP_VERSION=$(git -C "$ROOT" describe --tags --abbrev=0 2>/dev/null | sed 's/^v//')
@@ -79,10 +87,13 @@ fi
 # 可选：把 README 一并放进 app 资源
 # cp "$ROOT/README.md" "$APP/Contents/Resources/README.md"
 
-# 4. 可选签名（设置 CODESIGN_IDENTITY 时执行）
+# 4. 代码签名：有 CODESIGN_IDENTITY 时用开发者证书，否则做 ad-hoc 签名
 if [ -n "$CODESIGN_IDENTITY" ]; then
     echo "==> codesign 签名：$CODESIGN_IDENTITY"
     codesign --deep --force --options runtime --sign "$CODESIGN_IDENTITY" "$APP"
+else
+    echo "==> codesign ad-hoc 签名"
+    codesign --force --deep --sign - "$APP"
 fi
 
 # 5. 清除 quarantine 隔离属性（若有），避免 Gatekeeper 判定为"已损坏"
@@ -92,6 +103,11 @@ if xattr -d com.apple.quarantine "$APP" 2>/dev/null; then :; fi
 # 6. 生成 DMG：默认优先 create-dmg（拖入 Applications 的安装窗口）；
 #    设置 OWL_USE_HDIUTIL=1 或未安装 create-dmg 时，用 hdiutil + Applications 快捷方式
 #    （避免 create-dmg 依赖 Finder AppleScript 授权，CI 环境不可用）。
+if [ -n "$APP_ONLY" ]; then
+    echo "完成（已跳过 DMG）：$APP"
+    exit 0
+fi
+
 echo "==> 生成 $DMG"
 rm -f "$DMG"
 if [ -n "$OWL_USE_HDIUTIL" ] || ! command -v create-dmg >/dev/null 2>&1; then
