@@ -1,7 +1,7 @@
 {
+    // C++ 诊断交由编译器输出，避免 IntelliSense 误报
     "C_Cpp.errorSquiggles": "disabled",
-    "cmake.cmakePath": "/Users/xiaowu/Library/Python/3.9/bin/cmake",
-    "terminal.integrated.env.osx": {
-        "PATH": "/opt/homebrew/bin:/Users/xiaowu/Library/Python/3.9/bin:${env:PATH}"
-    }
+    // 使用 CMakePresets.json 里的 macos 预设（CMake Tools 会自动发现）
+    // Use the macos preset from CMakePresets.json
+    "cmake.useCMakePresets": "always"
 }
