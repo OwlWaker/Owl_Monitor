@@ -1,20 +1,17 @@
 #pragma once
 
-#define GLFW_INCLUDE_VULKAN
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
 #include <GLFW/glfw3.h>
-#include <vulkan/vulkan.h>
 #include "types/rect.hpp"
 #include <memory>
 
-// 创建标准窗口（GLFW，NO_API）并准备好 Vulkan 使用的 Surface；失败返回 nullptr。
-// Create a standard GLFW window (NO_API) and prepare the Vulkan surface; returns nullptr on failure.
+// 创建标准窗口（GLFW，NO_API：由渲染后端自行接管，Metal 里是挂在视图上的 CAMetalLayer）；
+// 失败返回 nullptr。
+// Create a standard GLFW window (NO_API: the render backend attaches its own surface,
+// a CAMetalLayer on the view in the Metal case); returns nullptr on failure.
 GLFWwindow* platform_create_window(const char* title);
-// 为给定 Vulkan 实例创建窗口 Surface
-// Create a Vulkan surface for the given instance
-VkSurfaceKHR platform_create_vulkan_surface(VkInstance instance);
 // 用系统默认浏览器打开链接
 // Open a URL in the system default browser
 void platform_open_url(const char* url);

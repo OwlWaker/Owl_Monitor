@@ -48,11 +48,10 @@ Rect platform_work_area() {
 double platform_time() { return glfwGetTime(); }
 
 // 创建 GLFW 窗口：初始化 GLFW、按工作区计算尺寸、设置窗口属性并居中。
-// 注意启用 Retina framebuffer（不关闭），使 swapchain 匹配物理像素，避免 macOS 放大模糊。
+// 注意启用 Retina framebuffer（不关闭），使渲染后端的 drawable 匹配物理像素，避免 macOS 放大模糊。
 // Create the GLFW window: init GLFW, size from the work area, set hints and center it.
-// Keep the Retina framebuffer so the swapchain matches physical pixels (avoids blur).
+// Keep the Retina framebuffer so the backend's drawable matches physical pixels (avoids blur).
 GLFWwindow* platform_create_window(const char* title) {
-    glfwInitVulkanLoader(vkGetInstanceProcAddr);
     if (!glfwInit()) {
         platform_show_error("GLFW Init Failed", "Cannot initialize GLFW.");
         return nullptr;
@@ -64,12 +63,10 @@ GLFWwindow* platform_create_window(const char* title) {
     const int win_w = (int)std::min(area.w - 80.0f, 1280.0f);
     const int win_h = (int)std::min(area.h - 120.0f, 800.0f);
     glfwWindowHint(GLFW_CLIENT_API, GLFW_NO_API);
-#if defined(__APPLE__)
-    // 保留 Retina framebuffer：swapchain 按物理像素（2x）创建，避免 macOS 把低分辨率
+    // 保留 Retina framebuffer：drawable 按物理像素（2x）创建，避免 macOS 把低分辨率
     // framebuffer 非整数倍放大到 Retina 屏，导致整个画面（尤其字体）模糊。
-    // Keep the Retina framebuffer: the swapchain matches physical pixels (2x), avoiding
+    // Keep the Retina framebuffer: the drawable matches physical pixels (2x), avoiding
     // macOS's non-integer upscale of a low-res framebuffer that blurs everything (esp. text).
-#endif
     glfwWindowHint(GLFW_DECORATED, GLFW_TRUE);
     glfwWindowHint(GLFW_RESIZABLE, GLFW_TRUE);
     glfwWindowHint(GLFW_FLOATING, GLFW_FALSE);
@@ -78,7 +75,7 @@ GLFWwindow* platform_create_window(const char* title) {
 
     GLFWwindow* window = glfwCreateWindow(win_w, win_h, title, nullptr, nullptr);
     if (!window) {
-        platform_show_error("Window Creation Failed", "Cannot create OpenGL 3.3 Core window.");
+        platform_show_error("Window Creation Failed", "Cannot create window.");
         glfwTerminate();
         return nullptr;
     }
@@ -96,16 +93,9 @@ GLFWwindow* platform_create_window(const char* title) {
     return window;
 }
 
-// 返回最近一次创建的 GLFW 窗口（供平台原生 UI，如确认 sheet 访问宿主窗口）
-// Return the most recently created GLFW window (for native platform UI)
+// 返回最近一次创建的 GLFW 窗口（供渲染后端挂载图层、平台原生 UI 访问宿主窗口）
+// Return the most recently created GLFW window (for the render backend and native UI)
 GLFWwindow* platform_current_window() { return g_window; }
-
-VkSurfaceKHR platform_create_vulkan_surface(VkInstance instance) {
-    if (!g_window) return VK_NULL_HANDLE;
-    VkSurfaceKHR surface = VK_NULL_HANDLE;
-    if (glfwCreateWindowSurface(instance, g_window, nullptr, &surface) != VK_SUCCESS) return VK_NULL_HANDLE;
-    return surface;
-}
 
 WindowGuard::WindowGuard(GLFWwindow* window) : window_(window) {}
 GLFWwindow* WindowGuard::get() const { return window_.get(); }

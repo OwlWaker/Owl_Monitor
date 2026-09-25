@@ -1,8 +1,8 @@
 # OwlMonitor
 
-A macOS task-manager UI built with **Vulkan** and **GLFW**, styled after the Windows 11 Task Manager. It uses a custom immediate-mode drawing system and a lightweight flex layout engine, and is fast and fluid. **The interface language follows the macOS system language** (Chinese on zh systems, English otherwise).
+A macOS task-manager UI built with **Metal** and **GLFW**, styled after the Windows 11 Task Manager. It uses a custom immediate-mode drawing system and a lightweight flex layout engine, and is fast and fluid. **The interface language follows the macOS system language** (Chinese on zh systems, English otherwise).
 
-> Currently targeting macOS (Apple Silicon / Intel), running Vulkan through MoltenVK.
+> Currently targeting macOS (Apple Silicon / Intel), rendering natively with Metal — no Vulkan SDK or extra dependency required.
 
 **Performance page** (Overview):
 
@@ -46,8 +46,8 @@ OwlMonitor draws inspiration from the Windows 11 Task Manager: it groups process
 ## Tech stack
 
 - **C++20**
-- **Vulkan 1.0** (via MoltenVK on macOS)
-- **GLFW** (`GLFW_NO_API`)
+- **Metal** (native macOS GPU API; shaders compiled from MSL source at runtime)
+- **GLFW** (`GLFW_NO_API`, used purely for windowing/input; the renderer attaches its own `CAMetalLayer`)
 - **stb_truetype** (font rasterization)
 - Lightweight custom **flex layout engine** (`src/taskmgr/layout.hpp`)
 - System sampling: `libproc` / `mach` / `IOKit` / `AppKit` / `CoreGraphics`
@@ -61,7 +61,7 @@ cmake --build --preset macos
 ./target/owl_monitor
 ```
 
-On first configure, CMake fetches and builds GLFW via `FetchContent`. Shaders (GLSL → SPIR-V) are extracted from source strings and compiled with `glslangValidator` at build time; no external shader files are needed at runtime.
+On first configure, CMake fetches and builds GLFW via `FetchContent`. All shaders live in `src/render/shader_sources.hpp` as MSL source strings and are compiled at runtime, so no external shader files or build-time shader toolchain are needed. Building requires only the Xcode Command Line Tools and CMake.
 
 ## Directory structure
 
@@ -69,7 +69,7 @@ On first configure, CMake fetches and builds GLFW via `FetchContent`. Shaders (G
 src/
 ├── main.cpp                    # entry point & main loop (GLFW)
 ├── platform/                   # platform abstraction (macOS Cocoa); platform_alert.mm native alert
-├── render/                     # Vulkan renderer + font renderer + shader source
+├── render/                     # Metal renderer + font renderer + MSL shader source
 ├── sys/                        # system sampling (process/CPU/memory/GPU/icon/frontmost)
 └── taskmgr/                    # task-manager UI (layout/pages/charts/util)
 ```
@@ -84,9 +84,9 @@ src/
 
 # OwlMonitor
 
-一款基于 **Vulkan** 与 **GLFW** 构建的 macOS 任务管理器界面。采用自研即时模式绘图与轻量弹性布局引擎，整体仿 Windows 11 任务管理器风格，性能出色、交互流畅。**界面语言自动跟随 macOS 系统语言**（中文系统显示中文，英文系统显示英文）。
+一款基于 **Metal** 与 **GLFW** 构建的 macOS 任务管理器界面。采用自研即时模式绘图与轻量弹性布局引擎，整体仿 Windows 11 任务管理器风格，性能出色、交互流畅。**界面语言自动跟随 macOS 系统语言**（中文系统显示中文，英文系统显示英文）。
 
-> 目前主要面向 macOS（Apple Silicon / Intel），通过 MoltenVK 运行 Vulkan。
+> 目前主要面向 macOS（Apple Silicon / Intel），原生使用 Metal 渲染，不需要 Vulkan SDK 或任何额外依赖。
 
 **性能页**（概览）：
 
@@ -130,8 +130,8 @@ OwlMonitor 借鉴 Windows 11 任务管理器的体验，把进程按 **应用 / 
 ## 技术栈
 
 - **C++20**
-- **Vulkan 1.0**（macOS 通过 MoltenVK）
-- **GLFW**（`GLFW_NO_API`）
+- **Metal**（macOS 原生 GPU API；着色器为 MSL 源码，运行时编译）
+- **GLFW**（`GLFW_NO_API`，只用于窗口与输入；渲染后端自行挂载 `CAMetalLayer`）
 - **stb_truetype**（字体栅格化）
 - 自研轻量 **flex 布局引擎**（`src/taskmgr/layout.hpp`）
 - 系统信息采集：`libproc` / `mach` / `IOKit` / `AppKit` / `CoreGraphics`
@@ -145,7 +145,7 @@ cmake --build --preset macos
 ./target/owl_monitor
 ```
 
-首次配置会通过 CMake `FetchContent` 下载并构建 GLFW。着色器（GLSL → SPIR-V）在构建期由源码字符串提取并用 `glslangValidator` 编译，运行时无需外部着色器文件。
+首次配置会通过 CMake `FetchContent` 下载并构建 GLFW。着色器全部以 MSL 源码字符串的形式内嵌在 `src/render/shader_sources.hpp`，运行时编译，因此既不需要外部着色器文件，也不需要构建期的着色器工具链。构建只需 Xcode Command Line Tools 与 CMake。
 
 ## 目录结构
 
@@ -153,7 +153,7 @@ cmake --build --preset macos
 src/
 ├── main.cpp                    # 程序入口与主循环（GLFW 事件轮询）
 ├── platform/                   # 窗口/Surface/URL/时间等平台抽象；platform_alert.mm 原生弹窗（macOS Cocoa）
-├── render/                     # Vulkan 渲染器 + 字体渲染器 + 着色器源码
+├── render/                     # Metal 渲染器 + 字体渲染器 + MSL 着色器源码
 ├── sys/                        # 系统信息采样（进程/CPU/内存/GPU/图标/前台应用）
 └── taskmgr/                    # 任务管理器 UI（布局/页码/图表/工具）
 ```

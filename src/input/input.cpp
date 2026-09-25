@@ -1,6 +1,8 @@
 #include "input/input.hpp"
 
-#define GLFW_INCLUDE_VULKAN
+// 窗口与输入事件来自 GLFW；不需要 GLFW 代为包含任何图形 API 头
+// GLFW provides window/input events only; no graphics API headers are needed
+#define GLFW_INCLUDE_NONE
 #include <GLFW/glfw3.h>
 
 namespace input {

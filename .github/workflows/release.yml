@@ -19,22 +19,10 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Cache Homebrew
-        uses: actions/cache@v4
-        with:
-          # 缓存 brew 下载的包，避免每次全新 runner 重新下载 MoltenVK 等大包
-          path: ~/Library/Caches/Homebrew
-          key: brew-${{ runner.os }}-${{ hashFiles('.github/workflows/release.yml') }}
-          restore-keys: |
-            brew-${{ runner.os }}-
-
-      - name: Install Vulkan SDK & tooling
-        run: |
-          # 全部来自 homebrew-core，避免第三方 tap（unstable 的 lunar/vulkan 在此环境拉不下来）
-          brew install glslang
-          brew install vulkan-loader vulkan-headers molten-vk
-          # 让 CMake / Future glslangValidator 能找到 Vulkan loader 与头文件
-          echo "VULKAN_SDK=$(brew --prefix)" >> "$GITHUB_ENV"
+      # 渲染后端改为 Metal 后不再需要任何 Homebrew 依赖（不需要 Vulkan SDK / glslangValidator）：
+      # 着色器是 MSL 源码字符串，运行时由 Metal 编译；macOS runner 自带 Xcode 工具链。
+      # The Metal backend needs no Homebrew packages: shaders are MSL source compiled at
+      # runtime by Metal, and the macOS runner already ships the Xcode toolchain.
 
       - name: Cache FetchContent deps (GLFW)
         uses: actions/cache@v4

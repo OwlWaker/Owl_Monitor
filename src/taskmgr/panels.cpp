@@ -327,7 +327,7 @@ void OverviewPanel::draw_device_detail(Renderer& r, Rect rc) {
         gpu_row(0, tr("利用率", "Utilization"), tr("核心", "Cores"), fmt_percent(hist_.gpu_util),
                 gpu_.cores > 0 ? std::to_string(gpu_.cores) : "—");
         gpu_row(1, tr("架构", "Architecture"), tr("显存 / 统一内存", "VRAM / Unified memory"), gpu_.arch, fmt_bytes(gpu_.mem_bytes));
-        gpu_row(2, tr("名称", "Name"), tr("图形接口", "Graphics API"), gpu_.name, "Metal / Vulkan");
+        gpu_row(2, tr("名称", "Name"), tr("图形接口", "Graphics API"), gpu_.name, "Metal");
     }
 }
 

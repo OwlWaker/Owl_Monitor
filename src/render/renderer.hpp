@@ -1,40 +1,43 @@
-﻿#pragma once
+#pragma once
 
 #include "types/color.hpp"
 #include "types/rect.hpp"
 #include "render/font_renderer.hpp"
-#include <vulkan/vulkan.h>
+#include "render/metal_backend.hpp"
 #include <memory>
 #include <vector>
 
-// Vulkan 渲染器：CPU 侧把 UI 节点树收集为图元列表（Primitive + 位图 alpha），
-// 写入 GPU storage buffer；GPU 以实例化绘制逐图元 SDF 光栅化并呈现到窗口。
-// 渲染坐标系为窗口点尺寸（布局空间）；swapchain 按物理像素工作，Retina 下由 GPU 自动 2x 放大。
-// Vulkan renderer: CPU collects UI primitives into GPU storage buffers; the GPU
-// instance-draws each primitive (SDF rounded rect / bitmap text) and presents.
+// Metal 渲染器：CPU 侧把 UI 节点树收集为图元列表（Primitive + 位图 alpha），
+// 每帧整块写入 MTLBuffer；GPU 以实例化绘制逐图元 SDF 光栅化并呈现到窗口。
+// 渲染坐标系为窗口点尺寸（布局空间）；CAMetalLayer 的 drawable 按物理像素工作，
+// Retina 下由 GPU 自动 2x 放大，字体因此仍按物理像素对齐。
+// Metal renderer: the CPU collects UI primitives (Primitive structs plus bitmap alpha)
+// into shared buffers each frame; the GPU instance-draws every primitive as an SDF.
+// The drawing coordinate space is the window point size while the drawable is in
+// physical pixels, so Retina is upscaled by the GPU (keeping text pixel-aligned).
 class Renderer {
 public:
-    Renderer() = default;
+    Renderer();
     ~Renderer();
 
     Renderer(const Renderer&) = delete;
     Renderer& operator=(const Renderer&) = delete;
 
-    // 初始化 Vulkan：实例、Surface、物理设备、交换链、管线与字体渲染器
-    // Initialize Vulkan: instance, surface, device, swapchain, pipeline and font
+    // 初始化 Metal：设备、命令队列、窗口上的 CAMetalLayer、共享缓冲区与管线
+    // Initialize Metal: device, command queue, CAMetalLayer on the window, buffers, pipeline
     bool init();
-    // 释放全部 Vulkan 资源（先等待 GPU 空闲，再按创建逆序销毁）
-    // Release all Vulkan resources (wait idle, then destroy in reverse order)
+    // 释放全部 Metal 资源（等待在飞帧完成，再释放管线、缓冲区与图层）
+    // Release all Metal resources (wait for the in-flight frame, then release everything)
     void shutdown();
     // 开始一帧：以窗口点尺寸设置坐标系，清空上一帧收集的图元与位图数据
     // Begin a frame: set the coordinate space from the window size, clear collected data
     void begin_frame(int width, int height);
-    // 提交并呈现当前帧：获取交换链图像 → 上传图元/位图 → 录制命令 → 提交 → 呈现
-    // Submit and present the current frame: acquire, upload, record, submit, present
+    // 提交并呈现当前帧：等待上一帧 → 取 drawable → 上传图元/位图 → 录制 → 提交 → 呈现
+    // Submit and present the current frame: wait, acquire a drawable, upload, record, present
     void present();
 
-    // 窗口尺寸变化时重建 swapchain 与依赖尺寸的资源（视图、管线、帧缓冲）
-    // Rebuild the swapchain and size-dependent resources on a window resize
+    // 窗口尺寸变化时同步 drawable 尺寸（物理像素）与图层缩放
+    // Sync the drawable size (physical pixels) and layer scale on a window resize
     bool handle_resize();
 
     // 绘制实心矩形
@@ -105,20 +108,14 @@ public:
     void pop_offset();
 
 private:
-    bool create_vulkan();
-    bool recreate_swapchain();
-    // 重建随 swapchain 尺寸变化的资源（视图、管线、帧缓冲）
-    // Rebuild size-dependent resources: swapchain views, pipeline and framebuffers
-    bool create_pipeline_resources();
-    uint32_t find_memory_type(uint32_t filter, VkMemoryPropertyFlags properties) const;
-    bool create_buffer(VkDeviceSize size, VkBufferUsageFlags usage, VkMemoryPropertyFlags properties, VkBuffer& buffer, VkDeviceMemory& memory);
-    VkImageView create_image_view(VkImage image, VkFormat format, VkImageAspectFlags aspect);
-    VkShaderModule load_shader(const uint32_t* code, size_t word_count);
-    bool create_gpu_pipeline();
-
     // 矩形绘制核心实现
     // Core rectangle drawing implementation
     void draw_rect_impl(Rect rect, float rad_tl, float rad_tr, float rad_br, float rad_bl, Color fill, Color border, float border_w, bool shadow = false);
+
+    // 每帧上限：图元数量与位图 alpha 字数（超出则截断）
+    // Per-frame caps: primitive count and bitmap word count (excess is truncated)
+    static constexpr size_t kMaxPrimitives = 32768;
+    static constexpr size_t kMaxBitmapWords = 8 * 1024 * 1024;
 
     // 屏幕尺寸（窗口点坐标）与当前累积偏移（draw_node 经 push_offset 叠加）
     // Screen size (window points) and the current accumulated offset
@@ -142,41 +139,10 @@ private:
     // Bitmap sampling scale: render resolution vs layout (point) resolution, default 1 (1:1)
     float bitmap_scale_ = 1.0f;
 
-    // —— Vulkan 实例、物理设备与逻辑设备 ——
-    VkInstance instance_ = VK_NULL_HANDLE;
-    VkSurfaceKHR surface_ = VK_NULL_HANDLE;
-    VkPhysicalDevice physical_device_ = VK_NULL_HANDLE;
-    VkDevice device_ = VK_NULL_HANDLE;
-    VkQueue queue_ = VK_NULL_HANDLE;
-    uint32_t queue_family_ = 0;
-    // —— 交换链：格式、物理尺寸、图像与图像视图 ——
-    VkSwapchainKHR swapchain_ = VK_NULL_HANDLE;
-    VkFormat swapchain_format_ = VK_FORMAT_B8G8R8A8_UNORM;
-    VkExtent2D swapchain_extent_{};
-    std::vector<VkImage> swapchain_images_;
-    std::vector<VkImageView> swapchain_views_;
-    std::vector<VkFramebuffer> framebuffers_;
-    // —— 命令缓冲与同步原语 ——
-    VkCommandPool command_pool_ = VK_NULL_HANDLE;
-    VkCommandBuffer command_buffer_ = VK_NULL_HANDLE;
-    VkSemaphore image_available_ = VK_NULL_HANDLE;
-    VkSemaphore render_finished_ = VK_NULL_HANDLE;
-    VkFence in_flight_ = VK_NULL_HANDLE;
-    uint32_t image_index_ = 0;
-    // —— 渲染管线、布局与描述符 ——
-    VkRenderPass render_pass_ = VK_NULL_HANDLE;
-    VkPipelineLayout pipeline_layout_ = VK_NULL_HANDLE;
-    VkPipeline primitive_pipeline_ = VK_NULL_HANDLE;
-    VkDescriptorSetLayout descriptor_layout_ = VK_NULL_HANDLE;
-    VkDescriptorPool descriptor_pool_ = VK_NULL_HANDLE;
-    VkDescriptorSet descriptor_set_ = VK_NULL_HANDLE;
-    // —— 图元与位图 storage buffer（CPU 写入、GPU 只读）——
-    VkBuffer primitive_buffer_ = VK_NULL_HANDLE;
-    VkDeviceMemory primitive_memory_ = VK_NULL_HANDLE;
-    VkBuffer bitmap_buffer_ = VK_NULL_HANDLE;
-    VkDeviceMemory bitmap_memory_ = VK_NULL_HANDLE;
     // 单个 UI 图元：矩形、四角圆角、填充/描边色、参数（描边宽/阴影/位图偏移与尺寸）、裁剪
     // A single UI primitive: rect, radii, fill/border colors, params and clip
+    // 注意：布局必须与 MSL 里的 Primitive 一致（6 × float4 = 96 字节，各成员偏移 0/16/32/48/64/80）
+    // Layout must match the MSL Primitive exactly (6 × float4 = 96 bytes)
     struct Primitive {
         float rect[4];
         float radii[4];
@@ -186,8 +152,11 @@ private:
         float clip[4];
     };
     // 本帧 CPU 收集的图元列表与位图 alpha 数据（present 时整块上传）
-    // Primitives and bitmap alpha data collected this frame on the CPU
+    // Primitives and bitmap data collected this frame on the CPU
     std::vector<Primitive> primitives_;
     std::vector<uint32_t> bitmap_data_;
-};
 
+    // Metal 后端（设备、命令队列、CAMetalLayer、管线与缓冲区），实现在 metal_backend.mm
+    // Metal backend (device, queue, CAMetalLayer, pipeline, buffers) in metal_backend.mm
+    MetalBackend backend_;
+};

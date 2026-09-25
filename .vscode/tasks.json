@@ -4,7 +4,7 @@
         {
             "label": "build with CMake",
             "type": "shell",
-            "command": "/Users/xiaowu/Library/Python/3.9/bin/cmake --preset macos && /Users/xiaowu/Library/Python/3.9/bin/cmake --build --preset macos",
+            "command": "cmake --preset macos && cmake --build --preset macos",
             "options": {
                 "cwd": "${workspaceFolder}"
             },
