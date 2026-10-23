@@ -159,29 +159,23 @@ add_executable(owl_monitor
     # 应用入口
     src/main.cpp
 
-    # 系统层：进程控制 / 采样 / 应用查询 / 系统环境
-    src/process_control.cpp
+    # 系统层：采样与进程控制 / 应用查询与系统环境
     src/sampler.cpp
     src/apps.mm
-    src/environment.mm
 
     # 平台层：GLFW 窗口与输入（C++）+ 原生窗口细节与确认 sheet（ObjC++）
     src/window.cpp
     src/input.cpp
     src/cocoa_window.mm
-    src/confirm_sheet.mm
 
     # 渲染层：visual_ui 前端（点→像素、文字缓存、裁剪、应用图标）
     src/renderer.cpp
 
-    # UI 层：状态机 / 更新 / 绘制 / 布局 / 控件 / 图表 / 主题 / 四个页面
-    src/task_manager_update.cpp
-    src/task_manager_draw.cpp
-    src/chrome_layout.cpp
+    # UI 层：状态机与绘制 / 控件 / 图表 / 主题与布局 / 四个页面
+    src/task_manager.cpp
     src/widgets.cpp
     src/charts.cpp
-    src/theme.cpp
-    src/draw_util.cpp
+    src/ui.cpp
     src/overview_page.cpp
     src/processes_page.cpp
     src/settings_page.cpp

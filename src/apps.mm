@@ -1,4 +1,5 @@
-// apps.mm - 应用查询与图标缓存（仿 visual_ui 的一职责一文件）
+// apps.mm - 应用查询、图标缓存与系统环境。
+// App queries, the icon cache and system environment.
 
 #include "system.hpp"
 #include "cf_ref.hpp"
@@ -9,6 +10,7 @@
 #include <cstdint>
 #include <string>
 #include <unordered_map>
+#include <sys/sysctl.h>
 #include <utility>
 #include <vector>
 
@@ -202,6 +204,48 @@ bool AppIconCache::IconFor(int pid, const uint32_t*& px, int& w, int& h)
         h = c.h;
         return true;
     }
+}
+
+// ——— 系统环境 ———
+// System environment: interface language, OS version and appearance.
+
+// 系统界面语言是否为中文：读取 macOS 首选语言（AppleLanguages），以 zh 开头即中文
+// Whether the system UI language is Chinese: read the macOS preferred language
+bool SystemLanguageIsChinese()
+{
+    @autoreleasepool
+    {
+        NSArray<NSString*>* langs = [NSLocale preferredLanguages];
+        if (langs.count == 0)
+            return false;
+        NSString* first = langs.firstObject;
+        return first.length >= 2 && [[first substringToIndex:2] isEqualToString:@"zh"];
+    }
+}
+
+// macOS 版本号（如 "27.0"）：kern.osproductversion
+// macOS version string, e.g. "27.0"
+std::string OsVersion()
+{
+    char buf[64] = {0};
+    size_t len = sizeof(buf);
+    if (sysctlbyname("kern.osproductversion", buf, &len, nullptr, 0) != 0)
+        return std::string();
+    return std::string(buf);
+}
+
+// 系统外观：AppleInterfaceStyle == "Dark" 为深色，否则浅色
+// Read the system appearance: "Dark" means dark mode, otherwise light
+bool SystemDarkMode()
+{
+    CFRef value(CFPreferencesCopyAppValue(CFSTR("AppleInterfaceStyle"), kCFPreferencesAnyApplication));
+    bool dark = false;
+    if (value.Get())
+    {
+        if (CFGetTypeID(value.Get()) == CFStringGetTypeID())
+            dark = CFStringCompare((CFStringRef)value.Get(), CFSTR("Dark"), 0) == kCFCompareEqualTo;
+    }
+    return dark;
 }
 
 } // namespace sys

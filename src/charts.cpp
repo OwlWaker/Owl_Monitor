@@ -1,4 +1,4 @@
-// charts.cpp - 图表（仿 visual_ui 的一职责一文件）
+// charts.cpp - 图表
 
 #include "ui.hpp"
 

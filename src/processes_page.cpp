@@ -1,4 +1,4 @@
-// processes_page.cpp - 进程页（仿 visual_ui 的一职责一文件）
+// processes_page.cpp - 进程页
 
 #include "owl_monitor_internal.hpp"
 

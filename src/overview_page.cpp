@@ -1,4 +1,4 @@
-// overview_page.cpp - 性能页（仿 visual_ui 的一职责一文件）
+// overview_page.cpp - 性能页
 
 #include "owl_monitor_internal.hpp"
 

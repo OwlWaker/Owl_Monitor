@@ -107,29 +107,23 @@ src/                              # the only project src/ tree
 ├── cf_ref.hpp                   # CoreFoundation RAII, used by the .mm units
 │
 ├── system.hpp                   # system-layer declarations
-├── process_control.cpp          # kill(2) wrappers
-├── sampler.cpp                  # overall / per-core / per-process sampling
-├── apps.mm                      # app queries + icon cache
-├── environment.mm               # language / OS version / appearance
+├── sampler.cpp                  # sampling + kill(2) process control
+├── apps.mm                      # app queries, icon cache + system environment
 │
 ├── platform.hpp                 # window + input declarations
 ├── window.cpp                   # GLFW window lifecycle + native chrome
 ├── input.cpp                    # pointer / keyboard / scroll state
 ├── cocoa_native.hpp             # native window + confirmation sheet declarations
-├── cocoa_window.mm              # NSWindow chrome, drag, IME anchor
-├── confirm_sheet.mm             # native confirmation sheet
+├── cocoa_window.mm              # NSWindow chrome, drag, IME anchor + confirmation sheet
 │
 ├── renderer.hpp / renderer.cpp  # visual_ui front end (points→pixels, text, scissor, icons)
 │
 ├── task_manager.hpp             # UI state machine
-├── task_manager_update.cpp      # cross-frame update + process actions
-├── task_manager_draw.cpp        # frame composition + navbar/search/end button
-├── chrome_layout.cpp            # UiLayout::Compute
+├── task_manager.cpp             # update, process actions, frame drawing + navbar
 ├── ui.hpp                       # metrics / theme / drawing / widgets / charts declarations
+├── ui.cpp                       # dark/light palette, drawing helpers + UiLayout::Compute
 ├── widgets.cpp                  # immediate-mode widgets
 ├── charts.cpp                   # chart drawing
-├── theme.cpp                    # dark/light palette
-├── draw_util.cpp                # text-in-rect / formatting helpers
 ├── pages.hpp                    # the four page-panel declarations
 ├── overview_page.cpp            # Overview page
 ├── processes_page.cpp           # Processes page
@@ -158,12 +152,13 @@ docs/visual_ui/                  # merged visual_ui docs + VENDORED.md
 - **Public / internal headers**: `owl_monitor.hpp` is the app-level entry; `owl_monitor_internal.hpp`
   collects the headers only implementation units need, mirroring visual_ui's `visual_ui.hpp` and
   `visual_ui_internal.hpp`.
-- **Implementation units**: one responsibility per file, following visual_ui's granularity: system layer
-  (`process_control.cpp`, `sampler.cpp`, `apps.mm`, `environment.mm`), platform layer (`window.cpp`,
-  `input.cpp`, `cocoa_window.mm`, `confirm_sheet.mm`), render front end (`renderer.cpp`), task manager
-  (`task_manager_update.cpp`, `task_manager_draw.cpp`, `chrome_layout.cpp`), UI (`widgets.cpp`,
-  `charts.cpp`, `theme.cpp`, `draw_util.cpp`), pages (`overview_page.cpp`, `processes_page.cpp`,
-  `settings_page.cpp`, `about_page.cpp`) and `main.cpp` — 21 app units in total.
+- **Implementation units**: grouped by layer instead of one file per function: system layer
+  (`sampler.cpp` — sampling and process control, `apps.mm` — app queries, icon cache and system
+  environment), platform layer (`window.cpp`, `input.cpp`, `cocoa_window.mm` — native window and the
+  confirmation sheet), render front end (`renderer.cpp`), task manager (`task_manager.cpp` — update,
+  process actions and frame drawing), UI (`ui.cpp` — palette, drawing helpers and chrome layout;
+  `widgets.cpp`, `charts.cpp`), pages (`overview_page.cpp`, `processes_page.cpp`, `settings_page.cpp`,
+  `about_page.cpp`) and `main.cpp` — 15 app units in total.
 - **App headers** stay grouped by layer (`core.hpp`, `system.hpp`, `platform.hpp`, `cocoa_native.hpp`,
   `ui.hpp`) plus the per-panel `pages.hpp`, `task_manager.hpp`, `renderer.hpp` and `cf_ref.hpp`.
   Owl's `Color` stays in `core.hpp` instead of a separate `color.hpp`, because visual_ui already owns
@@ -173,7 +168,7 @@ docs/visual_ui/                  # merged visual_ui docs + VENDORED.md
   `vu_renderer.cpp`) and headers live in the same `src/` and are built as the separate `visual_ui`
   static library. `src/renderer.cpp` is the app's thin front end; `src/vu_renderer.cpp` is visual_ui's
   own renderer. `src/visual_ui_example.cpp` is the upstream example and is not built by the app.
-- **Layout**: there is **no layout engine**. `UiLayout::Compute` (in `chrome_layout.cpp`) computes the
+- **Layout**: there is **no layout engine**. `UiLayout::Compute` (in `ui.cpp`) computes the
   navbar, content and device-list rectangles directly from the window width/height plus fixed paddings
   and gaps; the pages and widgets do the same for their rows, columns, cards and cells.
 - **Naming**: types, free functions and methods are PascalCase; constants are `k` + PascalCase; member
@@ -312,7 +307,7 @@ CODESIGN_IDENTITY="Developer ID Application: 你的名字 (TEAMID)" ./scripts/pa
 
 ## 目录结构
 
-源码树保持单层 `src/`：一个公开头、一个内部头；实现按职责拆分（仿 visual_ui），头文件按层合并。
+源码树保持单层 `src/`：一个公开头、一个内部头；实现按系统 / 平台 / 渲染 / UI 分层合并，头文件按层归组。
 
 ```
 src/                              # 唯一的项目源码树（GLFW 自己的 src/ 在 deps/glfw 内）
@@ -323,29 +318,23 @@ src/                              # 唯一的项目源码树（GLFW 自己的 sr
 ├── cf_ref.hpp                   # CoreFoundation RAII，供 .mm 单元使用
 │
 ├── system.hpp                   # 系统层声明
-├── process_control.cpp          # kill(2) 封装
-├── sampler.cpp                  # 总体 / 每核 / 每进程采样
-├── apps.mm                      # 应用查询与图标缓存
-├── environment.mm               # 语言 / 系统版本 / 外观
+├── sampler.cpp                  # 总体 / 每核 / 每进程采样 + kill(2) 进程控制
+├── apps.mm                      # 应用查询、图标缓存 + 系统环境
 │
 ├── platform.hpp                 # 窗口与输入声明
 ├── window.cpp                   # GLFW 窗口生命周期 + 原生窗口
 ├── input.cpp                    # 指针 / 键盘 / 滚轮状态
 ├── cocoa_native.hpp             # 原生窗口与确认 sheet 声明
-├── cocoa_window.mm              # NSWindow 标题栏 / 拖动 / 输入法锚点
-├── confirm_sheet.mm             # 原生确认 sheet
+├── cocoa_window.mm              # NSWindow 标题栏 / 拖动 / 输入法锚点 + 原生确认 sheet
 │
 ├── renderer.hpp / renderer.cpp  # visual_ui 前端（点→像素、文字、scissor、图标）
 │
 ├── task_manager.hpp             # UI 状态机
-├── task_manager_update.cpp      # 跨帧更新与进程动作
-├── task_manager_draw.cpp        # 整帧组合 + 导航栏/搜索框/结束按钮
-├── chrome_layout.cpp            # UiLayout::Compute
+├── task_manager.cpp             # 跨帧更新、进程动作、整帧绘制与导航栏
 ├── ui.hpp                       # 尺寸常量 / 主题 / 绘制 / 控件 / 图表声明
+├── ui.cpp                       # 深/浅色调色板、绘制工具 + UiLayout::Compute
 ├── widgets.cpp                  # 即时模式控件
 ├── charts.cpp                   # 图表绘制
-├── theme.cpp                    # 深/浅色调色板
-├── draw_util.cpp                # 矩形内文字 / 格式化工具
 ├── pages.hpp                    # 四个页面面板声明
 ├── overview_page.cpp            # 性能页
 ├── processes_page.cpp           # 进程页
@@ -373,12 +362,12 @@ docs/visual_ui/                  # 并入的 visual_ui 文档 + VENDORED.md
 
 - **公开 / 内部头**：`owl_monitor.hpp` 是应用层入口；`owl_monitor_internal.hpp` 收拢只有实现单元需要的
   头文件，对应 visual_ui 的 `visual_ui.hpp` / `visual_ui_internal.hpp`。
-- **实现单元**：一个职责一个文件，粒度对齐 visual_ui：系统层（`process_control.cpp`、`sampler.cpp`、
-  `apps.mm`、`environment.mm`）、平台层（`window.cpp`、`input.cpp`、`cocoa_window.mm`、
-  `confirm_sheet.mm`）、渲染前端（`renderer.cpp`）、任务管理器（`task_manager_update.cpp`、
-  `task_manager_draw.cpp`、`chrome_layout.cpp`）、UI（`widgets.cpp`、`charts.cpp`、`theme.cpp`、
-  `draw_util.cpp`）、页面（`overview_page.cpp`、`processes_page.cpp`、`settings_page.cpp`、
-  `about_page.cpp`）与 `main.cpp`，共 21 个应用实现单元。
+- **实现单元**：按层合并，而不是一个函数一个文件：系统层（`sampler.cpp`——采样与进程控制、
+  `apps.mm`——应用查询、图标缓存与系统环境）、平台层（`window.cpp`、`input.cpp`、
+  `cocoa_window.mm`——原生窗口与确认 sheet）、渲染前端（`renderer.cpp`）、任务管理器
+  （`task_manager.cpp`——更新、进程动作与整帧绘制）、UI（`ui.cpp`——调色板、绘制工具与 chrome 布局；
+  `widgets.cpp`、`charts.cpp`）、页面（`overview_page.cpp`、`processes_page.cpp`、
+  `settings_page.cpp`、`about_page.cpp`）与 `main.cpp`，共 15 个应用实现单元。
 - **应用头文件**按层合并：`core.hpp`、`system.hpp`、`platform.hpp`、`cocoa_native.hpp`、`ui.hpp`，
   加上 `pages.hpp`、`task_manager.hpp`、`renderer.hpp` 与 `cf_ref.hpp`。Owl 的 `Color` 留在 `core.hpp`
   而不是单独的 `color.hpp`，因为 visual_ui 已经占用 `src/color.hpp`（`vu::Color`）。
@@ -386,7 +375,7 @@ docs/visual_ui/                  # 并入的 visual_ui 文档 + VENDORED.md
 - **visual_ui**：8 个实现单元（`context*.cpp`、`platform_glue.cpp`、`font.cpp`、`vu_renderer.cpp`）与
   头文件同样在 `src/` 里，单独编成 `visual_ui` 静态库。`src/renderer.cpp` 是应用侧薄前端；
   `src/vu_renderer.cpp` 是 visual_ui 自己的渲染器；`src/visual_ui_example.cpp` 是上游示例，不参与应用构建。
-- **布局**：**没有布局引擎**。`UiLayout::Compute`（在 `chrome_layout.cpp`）直接用窗口宽高加固定内边距/间距
+- **布局**：**没有布局引擎**。`UiLayout::Compute`（在 `ui.cpp`）直接用窗口宽高加固定内边距/间距
   算出导航栏、内容区与设备列表矩形；页面与控件也按同样方式算自己的行、列、卡片与单元格。
 - **命名**：类型、自由函数与方法一律帕斯卡；常量 `k` + 帕斯卡；成员变量蛇形加尾下划线；公开结构体字段
   用普通蛇形。

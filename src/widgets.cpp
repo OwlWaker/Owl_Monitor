@@ -1,4 +1,4 @@
-// widgets.cpp - 控件（仿 visual_ui 的一职责一文件）
+// widgets.cpp - 控件
 
 #include "system.hpp"
 #include "ui.hpp"

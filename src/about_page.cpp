@@ -1,4 +1,4 @@
-// about_page.cpp - 关于页（仿 visual_ui 的一职责一文件）
+// about_page.cpp - 关于页
 
 #include "owl_monitor_internal.hpp"
 

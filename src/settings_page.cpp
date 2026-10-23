@@ -1,4 +1,4 @@
-// settings_page.cpp - 设置页（仿 visual_ui 的一职责一文件）
+// settings_page.cpp - 设置页
 
 #include "owl_monitor_internal.hpp"
 

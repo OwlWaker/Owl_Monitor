@@ -1,4 +1,4 @@
-// input.cpp - 输入（仿 visual_ui 的一职责一文件）
+// input.cpp - 输入
 
 #define GLFW_INCLUDE_NONE
 #include "platform.hpp"

@@ -1,4 +1,4 @@
-// window.cpp - 窗口（仿 visual_ui 的一职责一文件）
+// window.cpp - 窗口
 
 #include "cocoa_native.hpp"
 #include "platform.hpp"
