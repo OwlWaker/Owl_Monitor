@@ -4,7 +4,6 @@
 # 用法：
 #   ./scripts/package_dmg.sh                                             # 生成 .app 与未签名 dmg
 #   ./scripts/package_dmg.sh --app                                       # 只生成 .app，跳过 DMG
-#   ./scripts/package_dmg.sh --no-bill                                   # 不把本地 Bill/ 打进包里
 #   CODESIGN_IDENTITY="Developer ID Application: 你的ID" ./scripts/package_dmg.sh   # 用开发者证书签名
 #
 # 没有 CODESIGN_IDENTITY 时自动做 ad-hoc 签名：未签名的 .app 被拷到其他机器或
@@ -20,19 +19,21 @@ APP_NAME="OwlMonitor"
 APP="$ROOT/dist/$APP_NAME.app"
 DMG="$ROOT/dist/$APP_NAME.dmg"
 
+# 最低支持的 macOS 版本，写进 Info.plist 的 LSMinimumSystemVersion。
+# 必须与 CMakeLists.txt 的 CMAKE_OSX_DEPLOYMENT_TARGET 一致——二进制的 minos 才是
+# 真正卡启动的那道门（plist 只影响“需要更新系统”的提示语）。
+# Minimum supported macOS; must match CMAKE_OSX_DEPLOYMENT_TARGET in CMakeLists.txt.
+MIN_MACOS="26.2"
+
 # 只产出 .app（不生成 DMG）：./scripts/package_dmg.sh --app
-# 不把本地 Bill/ 放进包里：./scripts/package_dmg.sh --no-bill
 APP_ONLY=""
-NO_BILL=""
 for arg in "$@"; do
     case "$arg" in
         --app) APP_ONLY=1 ;;
-        --no-bill) NO_BILL=1 ;;
-        *) echo "未知参数：$arg（可用：--app / --no-bill）" >&2; exit 2 ;;
+        *) echo "未知参数：$arg（可用：--app）" >&2; exit 2 ;;
     esac
 done
 [ -n "$OWL_APP_ONLY" ] && APP_ONLY=1
-[ -n "$OWL_NO_BILL" ] && NO_BILL=1
 
 # 应用版本号：优先从 Git tag（v0.1.3 -> 0.1.3）读取；无 tag 则用 1.0
 APP_VERSION=$(git -C "$ROOT" describe --tags --abbrev=0 2>/dev/null | sed 's/^v//')
@@ -55,6 +56,23 @@ rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN" "$APP/Contents/MacOS/owl_monitor"
 
+# 3. MoltenVK：visual_ui 链接的是 Homebrew 的 libMoltenVK.dylib，而它的 install name 是
+#    /opt/homebrew/... 的绝对路径。打包时把 dylib 放进 Contents/Frameworks，并把可执行文件
+#    里的引用改成包内相对路径，否则换一台没装 Homebrew 的机器就启动不了。
+# Bundle libMoltenVK.dylib and rewrite the executable's absolute reference to the copy
+# inside the app, so the bundle runs on machines without Homebrew.
+MVK_SRC=$(otool -L "$BIN" | awk '/MoltenVK/ {print $1; exit}')
+if [ -n "$MVK_SRC" ]; then
+    echo "==> 打包 MoltenVK 动态库：$MVK_SRC"
+    mkdir -p "$APP/Contents/Frameworks"
+    MVK_NAME=$(basename "$MVK_SRC")
+    cp "$MVK_SRC" "$APP/Contents/Frameworks/$MVK_NAME"
+    install_name_tool -change "$MVK_SRC" "@executable_path/../Frameworks/$MVK_NAME" \
+        "$APP/Contents/MacOS/owl_monitor"
+else
+    echo "警告：未在二进制里找到 MoltenVK 依赖，包内不附带动态库" >&2
+fi
+
 # 2. 写 Info.plist
 cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
@@ -67,7 +85,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
     <key>CFBundlePackageType</key><string>APPL</string>
     <key>CFBundleShortVersionString</key><string>$APP_VERSION</string>
     <key>CFBundleVersion</key><string>$APP_VERSION</string>
-    <key>LSMinimumSystemVersion</key><string>13.0</string>
+    <key>LSMinimumSystemVersion</key><string>$MIN_MACOS</string>
     <key>NSHighResolutionCapable</key><true/>
 </dict></plist>
 PLIST
@@ -97,22 +115,13 @@ fi
 # 可选：把 README 一并放进 app 资源
 # cp "$ROOT/README.md" "$APP/Contents/Resources/README.md"
 
-# 3.5 本地工具目录 Bill/（iTerm 拷贝 + 待运行的可执行文件）随包放进 Resources，
-#     使 .app 自带这套工具（设置页“工具”卡片用它）。仓库/CI 里没有这个目录
-#     （已 gitignore）时自动跳过，所以干净检出打出来的包不含它。
-# Bundle the local Bill/ playground into Resources when present; skipped otherwise.
-if [ -z "$NO_BILL" ] && [ -d "$ROOT/Bill" ]; then
-    echo "==> 打包 Bill 目录（$(du -sh "$ROOT/Bill" | cut -f 1 | tr -d ' ')）"
-    rm -rf "$APP/Contents/Resources/Bill"
-    cp -R "$ROOT/Bill" "$APP/Contents/Resources/Bill"
-    rm -f "$APP/Contents/Resources/Bill/.DS_Store"
-fi
-
 # 4. 代码签名：有 CODESIGN_IDENTITY 时用开发者证书，否则做 ad-hoc 签名。
-#    注意不带 --deep：Bill/ 里的 iTerm.app 是第三方 Developer ID 签名（带 provisioning
-#    profile），重签会破坏它的签名与辅助进程权限；外层签名本身会把 Resources 一起封存。
-# Sign the outer bundle only — never --deep: the nested iTerm.app keeps its own
-# Developer ID signature and provisioning profile.
+#    注意不带 --deep：外层签名会把 Resources/Frameworks 一起封存，不需要对嵌套文件重签。
+# Sign the outer bundle only; its Resources/Frameworks are sealed by the same signature.
+# 打包前清掉扩展属性：从构建产物拷来的 com.apple.provenance / FinderInfo 会让 codesign
+# 报 "resource fork, Finder information, or similar detritus not allowed"。
+# Clear extended attributes before signing; stale provenance/FinderInfo makes codesign refuse.
+xattr -cr "$APP" 2>/dev/null || true
 if [ -n "$CODESIGN_IDENTITY" ]; then
     echo "==> codesign 签名：$CODESIGN_IDENTITY"
     codesign --force --options runtime --sign "$CODESIGN_IDENTITY" "$APP"
@@ -120,6 +129,12 @@ else
     echo "==> codesign ad-hoc 签名"
     codesign --force --sign - "$APP"
 fi
+
+# 签名后去掉 Finder / 文件提供程序加在 .app 目录上的扩展属性；它们不在签名封存的
+# 资源里，留着会让 codesign --verify 报 "resource fork, Finder information ... not allowed"。
+# Drop directory-level xattrs added by Finder / the file provider after signing.
+xattr -d com.apple.FinderInfo "$APP" 2>/dev/null || true
+xattr -d "com.apple.fileprovider.fpfs#P" "$APP" 2>/dev/null || true
 
 # 5. 清除 quarantine 隔离属性（若有），避免 Gatekeeper 判定为"已损坏"
 echo "==> 清除 quarantine 属性"

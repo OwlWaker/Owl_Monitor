@@ -2,6 +2,9 @@
 target/
 build/
 
+# visual_ui 的源码已并入 src/，构建产物同样落在 target/ 与 build/
+# visual_ui is merged into src/; its build output lands in target/ and build/ as well
+
 # IDE
 *.user
 
@@ -12,10 +15,6 @@ maindiff.txt
 # Packaging output
 dist/
 *.dmg
-
-# 本地实验目录：内含 iTerm.app 拷贝与自建可执行文件，体积很大且不入仓库
-# Local playground (bundled iTerm.app copy + ad-hoc executable), not for the repo
-Bill/
 
 # macOS
 .DS_Store
