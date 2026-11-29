@@ -20,7 +20,7 @@ This document records the calling conventions of the current implementation. Int
 
 ## Versioning and Compatibility
 
-The current public API version is **1.0.0**, defined in [`version.hpp`](../include/vk_window_lib/version.hpp). For the complete rules, deprecation macros, and threading contracts, see [Versioning and Compatibility Policy](COMPATIBILITY.md).
+See the [Versioning and Compatibility Policy](COMPATIBILITY.md) for upgrade rules, deprecation macros, and threading contracts.
 
 ## Table of Contents
 
@@ -1465,7 +1465,7 @@ The following old interfaces have been renamed consistently, and callers must up
 
 ### 版本与兼容
 
-当前公开 API 版本为 **1.0.0**，定义在 [`version.hpp`](../include/vk_window_lib/version.hpp)。完整规则、弃用宏和线程契约见 [版本与兼容策略](COMPATIBILITY.md)。
+升级规则、弃用宏和线程契约见[版本与兼容策略](COMPATIBILITY.md)。
 
 ### 目录
 

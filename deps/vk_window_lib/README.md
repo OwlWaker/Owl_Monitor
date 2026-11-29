@@ -4,7 +4,7 @@ English | [中文](#中文)
 
 [![build](https://github.com/OwlWaker/vk_window_lib/actions/workflows/ci.yml/badge.svg)](https://github.com/OwlWaker/vk_window_lib/actions/workflows/ci.yml)
 
-VK Window Lib is a C++20 2D drawing library for macOS. It uses AppKit to create windows, Vulkan and MoltenVK for presentation, and CoreText for typesetting, and provides a per-window event queue, basic primitives, and text and texture drawing interfaces. It targets projects that want to manage their own state and drawing loop in application code. The current version is 1.0.0, the first public release; for versioning and compatibility policy, see [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md).
+VK Window Lib is a C++20 2D drawing library for macOS. It uses AppKit to create windows, Vulkan and MoltenVK for presentation, and CoreText for typesetting, and provides a per-window event queue, basic primitives, and text and texture drawing interfaces. It targets projects that want to manage their own state and drawing loop in application code.
 
 The library only handles windows, input, and 2D drawing. It does not provide buttons, text fields, layout, or themes. The liquid-glass calculator interface in the example is likewise drawn pixel by pixel by application code.
 
@@ -199,7 +199,7 @@ VK Window Lib is released under the [zlib License](LICENSE). The GLFW sources sh
 
 [![build](https://github.com/OwlWaker/vk_window_lib/actions/workflows/ci.yml/badge.svg)](https://github.com/OwlWaker/vk_window_lib/actions/workflows/ci.yml)
 
-VK Window Lib 是一个面向 macOS 的 C++20 2D 绘图库。它使用 AppKit 创建窗口、Vulkan 与 MoltenVK 呈现、CoreText 排版，提供窗口事件队列、基础图元、文字和纹理绘制接口，面向希望在应用代码中自行管理状态与绘制循环的项目。当前版本为 1.0.0，是首个公开版本；版本与兼容策略见 [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md)。
+VK Window Lib 是一个面向 macOS 的 C++20 2D 绘图库。它使用 AppKit 创建窗口、Vulkan 与 MoltenVK 呈现、CoreText 排版，提供窗口事件队列、基础图元、文字和纹理绘制接口，面向希望在应用代码中自行管理状态与绘制循环的项目。
 
 本库只负责窗口、输入和 2D 绘制，不提供按钮、文本框、布局或主题。示例中的液态玻璃背景的计算器界面同样由应用代码逐像素绘制。
 

@@ -558,7 +558,7 @@ For more interface-level issues, see [API documentation: Common Issues Quick Ref
 - To look up the exact behavior of a function: read the [API documentation](API.md).
 - To run tests, enable the validation layer, format, or install: read [Building and Installing](BUILDING.md).
 - To learn about versions, compatibility, and threading contracts: read [Versioning and Compatibility Policy](COMPATIBILITY.md).
-- To see the capabilities of the current version: read the [CHANGELOG](../CHANGELOG.md).
+- Read the [changelog](../CHANGELOG.md) for release notes.
 
 ---
 
@@ -1122,4 +1122,4 @@ while (running && application.PollEvents())
 - 想查某个函数的精确行为：阅读 [API 文档](API.md)。
 - 想运行测试、启用 validation layer、格式化或安装：阅读 [构建与安装](BUILDING.md)。
 - 想了解版本、兼容和线程契约：阅读 [版本与兼容策略](COMPATIBILITY.md)。
-- 想了解当前版本能力：阅读 [CHANGELOG](../CHANGELOG.md)。
+- 各次发布的变更见[更新日志](../CHANGELOG.md)。

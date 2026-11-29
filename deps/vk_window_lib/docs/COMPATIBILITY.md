@@ -11,10 +11,10 @@ Public versions are defined in [`include/vk_window_lib/version.hpp`](../include/
 | `VK_WINDOW_LIB_VERSION_MAJOR` | Major version |
 | `VK_WINDOW_LIB_VERSION_MINOR` | Minor version |
 | `VK_WINDOW_LIB_VERSION_PATCH` | Patch version |
-| `vk_window_lib::kVersion` | Numeric version; currently `10000` |
-| `vk_window_lib::kVersionString` | String version; currently `1.0.0` |
+| `vk_window_lib::kVersion` | Numeric version |
+| `vk_window_lib::kVersionString` | Version string |
 
-`1.0.0` is the first public release, and this policy applies from 1.0.0 onward. Version numbers stay consistent with the CMake package version and the [CHANGELOG](../CHANGELOG.md).
+Version numbers stay consistent with the CMake package version. See the [changelog](../CHANGELOG.md) for release notes.
 
 ## Version Change Rules
 
@@ -90,10 +90,10 @@ Before each release, check:
 | `VK_WINDOW_LIB_VERSION_MAJOR` | 主版本 |
 | `VK_WINDOW_LIB_VERSION_MINOR` | 次版本 |
 | `VK_WINDOW_LIB_VERSION_PATCH` | 补丁版本 |
-| `vk_window_lib::kVersion` | 数值版本；当前为 `10000` |
-| `vk_window_lib::kVersionString` | 字符串版本；当前为 `1.0.0` |
+| `vk_window_lib::kVersion` | 数值版本 |
+| `vk_window_lib::kVersionString` | 版本字符串 |
 
-`1.0.0` 是首个公开版本，本策略从 1.0.0 起生效。版本号与 CMake 包版本、[CHANGELOG](../CHANGELOG.md) 保持一致。
+版本号与 CMake 包版本保持一致。各次发布的变更见[更新日志](../CHANGELOG.md)。
 
 ### 版本变更规则
 

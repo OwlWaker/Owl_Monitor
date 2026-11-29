@@ -82,7 +82,7 @@ brew install molten-vk vulkan-headers shaderc
 
 `vk_window_lib` compiles its GLSL to SPIR-V at build time with `glslc`, so the app has no runtime shader compilation. Configuring and building the project does not download anything.
 
-The vendored snapshot is recorded in [`docs/VENDORED.md`](docs/VENDORED.md). Updating vk_window_lib means replacing `deps/vk_window_lib`.
+See [`docs/VENDORED.md`](docs/VENDORED.md) for the snapshot version and update instructions.
 
 ## Package (.app / DMG)
 
@@ -111,7 +111,7 @@ tests/
 ├── test_owl_monitor.cpp         # pure unit tests (rect, color, history)
 ├── test_input.cpp               # input bridge tests (event translation, per-frame reset)
 └── render_smoke.cpp             # GPU readback smoke test (opt-in, OWL_BUILD_GPU_TESTS)
-deps/vk_window_lib/              # vendored vk_window_lib 1.0.0 + its trimmed GLFW sources
+deps/vk_window_lib/              # vendored vk_window_lib 1.0.1 + its trimmed GLFW sources
 docs/VENDORED.md                 # the vendored snapshot and update notes
 scripts/package_dmg.sh           # .app / DMG packaging
 ```
@@ -240,7 +240,7 @@ brew install molten-vk vulkan-headers shaderc
 
 `vk_window_lib` 在构建期用 `glslc` 把它的 GLSL 编成 SPIR-V，应用运行期没有着色器编译步骤；配置与构建阶段都不下载任何东西。
 
-随仓库的快照记录在 [`docs/VENDORED.md`](docs/VENDORED.md)。更新 vk_window_lib 就是替换 `deps/vk_window_lib`。
+快照版本和更新步骤见 [`docs/VENDORED.md`](docs/VENDORED.md)。
 
 ## 打包（.app / DMG）
 
@@ -268,7 +268,7 @@ tests/
 ├── test_owl_monitor.cpp         # 纯函数单元测试（矩形、颜色、历史）
 ├── test_input.cpp               # 输入桥测试（事件翻译、每帧清零）
 └── render_smoke.cpp             # GPU 读回冒烟测试（按需开启，OWL_BUILD_GPU_TESTS）
-deps/vk_window_lib/              # 随仓库分发的 vk_window_lib 1.0.0 + 精简 GLFW 源码
+deps/vk_window_lib/              # 随仓库分发的 vk_window_lib 1.0.1 + 精简 GLFW 源码
 docs/VENDORED.md                 # 随仓库快照与更新说明
 scripts/package_dmg.sh           # .app / DMG 打包
 ```

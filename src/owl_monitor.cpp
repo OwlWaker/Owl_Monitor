@@ -1,13 +1,14 @@
 #include <algorithm>
 #include <array>
 #include <cctype>
-#include <cstdint>
 #include <cmath>
 #include <cstdio>
 #include <functional>
 #include <signal.h>
 #include <unordered_set>
 #include <utility>
+
+#include <vk_window_lib/color_palette.hpp>
 
 #include "owl_monitor.hpp"
 #include "platform.hpp"
@@ -202,10 +203,12 @@ namespace
 constexpr float kTitleBarH = 44.0f;
 constexpr float kSearchWidth = 304.0f;
 constexpr float kWindowCornerRadius = 14.0f;
+constexpr float kPageCornerRadius = 11.0f;
 
-constexpr Color Rgb(std::uint32_t hex, float alpha = 1.0f)
+constexpr Color Gray(unsigned char value)
 {
-    return {float((hex >> 16) & 255) / 255.0f, float((hex >> 8) & 255) / 255.0f, float(hex & 255) / 255.0f, alpha};
+    const float channel = static_cast<float>(value) / 255.0f;
+    return vk_window_lib::MakeColor(channel, channel, channel, 1.0f);
 }
 
 struct Palette
@@ -236,55 +239,55 @@ struct Palette
 };
 
 constexpr Palette kLightTheme{
-    .shell = Rgb(0xe9ebfa),
-    .glass_shell = Rgb(0xe2d5ff, 0.62f),
-    .page = Rgb(0xffffff),
-    .card = Rgb(0xffffff),
-    .border = Rgb(0x252243, 0.14f),
-    .row = Rgb(0xffffff),
-    .header = Rgb(0xf6f7fb),
-    .selected = Rgb(0x5649a5, 0.13f),
-    .text = Rgb(0x1d2030),
-    .secondary = Rgb(0x464d60),
-    .muted = Rgb(0x586076),
-    .accent = Rgb(0x5947b1),
-    .on_accent = Rgb(0xffffff),
-    .hover = Rgb(0x30344a, 0.07f),
-    .track = Rgb(0xe6e9f2),
-    .blue = Rgb(0x425fc7),
-    .green = Rgb(0x258267),
-    .yellow = Rgb(0xa56d16),
-    .orange = Rgb(0xb64e59),
-    .purple = Rgb(0x7851b3),
-    .plot = Rgb(0xfcfdff),
-    .divider = Rgb(0x252243, 0.10f),
-    .grid = Rgb(0x63518e, 0.16f),
+    .shell = vk_window_lib::color_purple_100,
+    .glass_shell = ColorSetAlpha(vk_window_lib::color_purple_200, 0.75f),
+    .page = vk_window_lib::color_white,
+    .card = vk_window_lib::color_white,
+    .border = ColorSetAlpha(vk_window_lib::color_gray_800, 0.14f),
+    .row = vk_window_lib::color_white,
+    .header = vk_window_lib::color_gray_100,
+    .selected = ColorSetAlpha(vk_window_lib::color_purple_800, 0.13f),
+    .text = vk_window_lib::color_gray_900,
+    .secondary = vk_window_lib::color_gray_700,
+    .muted = vk_window_lib::color_gray_600,
+    .accent = vk_window_lib::color_purple_800,
+    .on_accent = vk_window_lib::color_white,
+    .hover = ColorSetAlpha(vk_window_lib::color_gray_700, 0.07f),
+    .track = vk_window_lib::color_gray_200,
+    .blue = vk_window_lib::color_blue_600,
+    .green = vk_window_lib::color_green_700,
+    .yellow = vk_window_lib::color_amber_700,
+    .orange = vk_window_lib::color_orange_700,
+    .purple = vk_window_lib::color_purple_700,
+    .plot = vk_window_lib::color_gray_50,
+    .divider = ColorSetAlpha(vk_window_lib::color_gray_800, 0.10f),
+    .grid = ColorSetAlpha(vk_window_lib::color_gray_600, 0.16f),
 };
 
 constexpr Palette kDarkTheme{
-    .shell = Rgb(0x161722),
-    .glass_shell = Rgb(0x38264f, 0.74f),
-    .page = Rgb(0x343640),
-    .card = Rgb(0x3d3f4b),
-    .border = Rgb(0xf2edff, 0.16f),
-    .row = Rgb(0x363844),
-    .header = Rgb(0x414451),
-    .selected = Rgb(0xada0ff, 0.20f),
-    .text = Rgb(0xf3f2fb),
-    .secondary = Rgb(0xc7c9d8),
-    .muted = Rgb(0xb6bbd0),
-    .accent = Rgb(0xb9a7ff),
-    .on_accent = Rgb(0x221943),
-    .hover = Rgb(0xf0eaff, 0.09f),
-    .track = Rgb(0x505361),
-    .blue = Rgb(0x9aaeff),
-    .green = Rgb(0x65c7a2),
-    .yellow = Rgb(0xe2b36b),
-    .orange = Rgb(0xef9299),
-    .purple = Rgb(0xc5a5ff),
-    .plot = Rgb(0x393b48),
-    .divider = Rgb(0xf2edff, 0.10f),
-    .grid = Rgb(0xcec2fa, 0.15f),
+    .shell = vk_window_lib::color_gray_900,
+    .glass_shell = ColorSetAlpha(vk_window_lib::color_purple_900, 0.01f),
+    .page = Gray(0x18),
+    .card = Gray(0x2c),
+    .border = ColorSetAlpha(vk_window_lib::color_purple_100, 0.16f),
+    .row = Gray(0x22),
+    .header = Gray(0x2c),
+    .selected = ColorSetAlpha(vk_window_lib::color_purple_400, 0.20f),
+    .text = vk_window_lib::color_gray_100,
+    .secondary = vk_window_lib::color_blue_200,
+    .muted = vk_window_lib::color_gray_300,
+    .accent = vk_window_lib::color_purple_300,
+    .on_accent = vk_window_lib::color_gray_900,
+    .hover = ColorSetAlpha(vk_window_lib::color_purple_100, 0.09f),
+    .track = Gray(0x3a),
+    .blue = vk_window_lib::color_blue_300,
+    .green = vk_window_lib::color_green_400,
+    .yellow = vk_window_lib::color_amber_400,
+    .orange = vk_window_lib::color_red_300,
+    .purple = vk_window_lib::color_purple_400,
+    .plot = Gray(0x22),
+    .divider = ColorSetAlpha(vk_window_lib::color_purple_100, 0.10f),
+    .grid = ColorSetAlpha(vk_window_lib::color_purple_300, 0.15f),
 };
 
 Palette palette = kLightTheme;
@@ -1068,7 +1071,8 @@ bool TaskManager::DrawFrame(UiFrame ui)
     Frame r(window_);
     DrawTitleBar(r);
     DrawNavigation(r, ui);
-    r.DrawRoundedRect(layout_.content, 11.0f, palette.page, palette.border, 1.0f);
+    r.DrawRoundedRect(layout_.content, kPageCornerRadius, palette.page);
+    r.DrawRoundedOutline(layout_.content, kPageCornerRadius, palette.border, 1.0f);
     bool search_clicked = false;
     switch (page_)
     {

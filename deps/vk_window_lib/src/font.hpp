@@ -83,6 +83,12 @@ struct TextLayout
 {
     std::vector<ShapedGlyph> glyphs;
     float width = 0.0f;
+
+    /** @brief Collects the distinct codepoint and shaped glyph keys on first use. Pass the source text of this layout. */
+    std::span<const GlyphKey> GetRequiredGlyphs(std::string_view text) const;
+
+  private:
+    mutable std::optional<std::vector<GlyphKey>> required_glyphs_;
 };
 
 /** @brief Handles fonts, shaping and bitmaps using CoreText and CoreGraphics. */
@@ -207,6 +213,8 @@ class FontRenderer
     void EvictOldSizes(int current_size);
     /** @brief Finds the first requested key missing any subpixel phase. */
     static std::optional<GlyphKey> FindMissingGlyph(const SizeCache* cache, std::span<const GlyphKey> keys);
+    /** @brief Checks each line and the newline codepoint against the current atlas. */
+    std::optional<GlyphKey> FindMissingTextGlyph(const SizeCache* cache, std::string_view text, int pixel_size);
     /** @brief Reserves atlas space for a bitmap in the candidate cache, adding a page within budget when existing pages cannot fit. */
     AtlasPlacement ReserveAtlasRegion(SizeCache& cache, PixelSize bitmap_size);
     /** @brief Places one new glyph phase in a candidate atlas page and appends an upload for that region. */
@@ -217,8 +225,6 @@ class FontRenderer
     static const Glyph* FindGlyph(const SizeCache* cache, GlyphKey key, int phase);
     /** @brief Returns a single-line layout, reusing a cached layout when its text and size match. */
     std::shared_ptr<const TextLayout> GetLayout(std::string_view text, int font_pixel_size);
-    /** @brief Combines raw codepoints with shaped glyphs for both cache preparation and validation. */
-    std::vector<GlyphKey> GetRequiredGlyphs(std::string_view text, int font_pixel_size, const TextLayout* line_layout = nullptr);
 
     VulkanSharedResources& backend_;
     CoreTextFontSource source_;

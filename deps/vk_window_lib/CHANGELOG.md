@@ -4,6 +4,12 @@ English | [中文](#中文)
 
 This project's first public release is `1.0.0`. For versioning and compatibility rules, see [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md).
 
+## 1.0.1
+
+- Reuse deduplicated glyph keys from line layouts during cache preparation, queries, and drawing. Width measurements compute only the layout.
+- Update the atlas's last-use stamp immediately when all glyphs are cached. When a rebuild is needed, retain every glyph requested by that call.
+- Check the current atlas before drawing any line. Missing glyphs continue to raise `FontUsageError` with the pixel font size and instructions to call `CacheText`.
+
 ## 1.0.0
 
 ### Initial Capabilities
@@ -41,6 +47,12 @@ This project's first public release is `1.0.0`. For versioning and compatibility
 [English](#changelog) | 中文
 
 本项目首个公开版本为 `1.0.0`。版本与兼容规则见 [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md)。
+
+### 1.0.1
+
+- 缓存准备、查询和绘制共用单行排版中去重后的字形键。测量宽度时只计算排版。
+- 字形全部命中时立即更新图集的最近使用记录。需要重建时，保留本次调用请求的所有字形。
+- 绘制任何一行之前检查当前图集。缺字时仍抛出 `FontUsageError`，给出像素字号并提示调用 `CacheText`。
 
 ### 1.0.0
 

@@ -1,6 +1,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <unordered_set>
 #include <utility>
 
 #include "font.hpp"
@@ -9,6 +10,8 @@
 
 namespace vk_window_lib
 {
+static const GlyphKey kNewlineGlyph = GlyphKey::FromCodepoint('\n');
+
 [[noreturn]] static void ThrowUncachedGlyph(GlyphKey key, int pixel_size)
 {
     char message[160];
@@ -48,6 +51,11 @@ static std::string_view NextTextLine(std::string_view text, std::size_t& cursor)
     }
     cursor = newline + 1;
     return text.substr(start, newline - start);
+}
+
+static void AppendUniqueGlyph(std::vector<GlyphKey>& keys, std::unordered_set<uint64_t>& seen, GlyphKey key)
+{
+    if (seen.insert(key.ToPhaseIndex(0)).second) keys.push_back(key);
 }
 
 struct AtlasCapacityError : Error
@@ -92,12 +100,34 @@ std::optional<GlyphKey> FontRenderer::FindMissingGlyph(const SizeCache* cache, s
     return std::nullopt;
 }
 
+std::optional<GlyphKey> FontRenderer::FindMissingTextGlyph(const SizeCache* cache, std::string_view text, int pixel_size)
+{
+    if (text.find('\n') != std::string_view::npos)
+    {
+        const auto missing = FindMissingGlyph(cache, {&kNewlineGlyph, 1});
+
+        if (missing) return missing;
+    }
+    for (std::size_t cursor = 0; cursor < text.size();)
+    {
+        const auto line = NextTextLine(text, cursor);
+
+        if (line.empty()) continue;
+
+        const auto layout = GetLayout(line, pixel_size);
+        const auto missing = FindMissingGlyph(cache, layout->GetRequiredGlyphs(line));
+
+        if (missing) return missing;
+    }
+    return std::nullopt;
+}
+
 bool FontRenderer::IsFontCached(std::string_view text, int pixel_size)
 {
     if (text.empty()) return true;
 
     const auto* cache = FindSize(pixel_size);
-    return cache && !FindMissingGlyph(cache, GetRequiredGlyphs(text, pixel_size));
+    return cache && !FindMissingTextGlyph(cache, text, pixel_size);
 }
 
 std::vector<std::shared_ptr<const TextLayout>> FontRenderer::GetCachedLineLayouts(std::string_view text, int pixel_size)
@@ -114,7 +144,7 @@ std::vector<std::shared_ptr<const TextLayout>> FontRenderer::GetCachedLineLayout
         }
 
         auto layout = GetLayout(line, pixel_size);
-        const auto missing = FindMissingGlyph(cache, GetRequiredGlyphs(line, pixel_size, layout.get()));
+        const auto missing = FindMissingGlyph(cache, layout->GetRequiredGlyphs(line));
 
         if (missing) ThrowUncachedGlyph(*missing, pixel_size);
 
@@ -127,12 +157,32 @@ void FontRenderer::CacheText(std::string_view text, int pixel_size)
 {
     if (text.empty()) return;
 
-    const auto keys = GetRequiredGlyphs(text, pixel_size);
     const auto existing = sizes_.find(pixel_size);
-    if (existing != sizes_.end() && !FindMissingGlyph(&existing->second, keys))
+    if (existing != sizes_.end() && !FindMissingTextGlyph(&existing->second, text, pixel_size))
     {
         existing->second.last_use = ++use_stamp_;
         return;
+    }
+
+    // A rebuild needs every key in the request, including glyphs that already hit the current atlas.
+    std::vector<GlyphKey> keys;
+    {
+        std::unordered_set<uint64_t> seen;
+
+        if (text.find('\n') != std::string_view::npos) AppendUniqueGlyph(keys, seen, kNewlineGlyph);
+
+        for (std::size_t cursor = 0; cursor < text.size();)
+        {
+            const auto line = NextTextLine(text, cursor);
+
+            if (line.empty()) continue;
+
+            const auto layout = GetLayout(line, pixel_size);
+            for (const auto key : layout->GetRequiredGlyphs(line))
+            {
+                AppendUniqueGlyph(keys, seen, key);
+            }
+        }
     }
 
     // Copies the atlas cursors and glyph indices. New writes only use unpublished regions while the original indices stay readable.
@@ -285,39 +335,25 @@ void FontRenderer::RemoveTextCache(std::string_view text, int pixel_size)
     }
 }
 
-static void AppendShapedGlyphs(std::vector<GlyphKey>& keys, const TextLayout& layout)
+std::span<const GlyphKey> TextLayout::GetRequiredGlyphs(std::string_view text) const
 {
-    for (const auto& glyph : layout.glyphs)
-    {
-        keys.push_back(glyph.key);
-    }
-}
+    if (required_glyphs_) return *required_glyphs_;
 
-std::vector<GlyphKey> FontRenderer::GetRequiredGlyphs(std::string_view text, int font_pixel_size, const TextLayout* line_layout)
-{
     std::vector<GlyphKey> keys;
+    std::unordered_set<uint64_t> seen;
     const char* cursor = text.data();
     const char* end = cursor + text.size();
     while (cursor != end)
     {
         unsigned int cp;
         cursor = DecodeUtf8(cursor, end, &cp);
-        keys.push_back(GlyphKey::FromCodepoint(cp));
+        AppendUniqueGlyph(keys, seen, GlyphKey::FromCodepoint(cp));
     }
-    if (line_layout)
+    for (const auto& glyph : glyphs)
     {
-        AppendShapedGlyphs(keys, *line_layout);
+        AppendUniqueGlyph(keys, seen, glyph.key);
     }
-    else
-    {
-        for (std::size_t begin = 0; begin < text.size();)
-        {
-            const auto line = NextTextLine(text, begin);
-
-            if (!line.empty()) AppendShapedGlyphs(keys, *GetLayout(line, font_pixel_size));
-        }
-    }
-    return keys;
+    return required_glyphs_.emplace(std::move(keys));
 }
 
 struct GlyphPosition
@@ -401,12 +437,12 @@ TextInkBounds FontRenderer::GetTextInkBounds(std::string_view text, int pixel_si
     if (text.empty()) return {};
 
     const auto layout = GetLayout(text, pixel_size);
-    const auto* shaped_line = layout.get();
-
-    if (text.find('\n') != std::string_view::npos) shaped_line = nullptr;
-
     const auto* cache = FindSize(pixel_size);
-    const auto missing = FindMissingGlyph(cache, GetRequiredGlyphs(text, pixel_size, shaped_line));
+    std::optional<GlyphKey> missing;
+
+    if (text.find('\n') == std::string_view::npos) missing = FindMissingGlyph(cache, layout->GetRequiredGlyphs(text));
+
+    else missing = FindMissingTextGlyph(cache, text, pixel_size);
 
     if (missing) ThrowUncachedGlyph(*missing, pixel_size);
 
