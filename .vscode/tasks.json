@@ -1,0 +1,38 @@
+{
+    "version": "2.0.0",
+    "tasks": [
+        {
+            "label": "cmake: configure",
+            "type": "shell",
+            "command": "cmake --preset macos",
+            "options": {
+                "cwd": "${workspaceFolder}"
+            },
+            "detail": "CMake: Configure OwlMonitor (generates build/macos)",
+            "presentation": {
+                "reveal": "silent",
+                "panel": "shared"
+            },
+            "problemMatcher": []
+        },
+        {
+            "label": "build with CMake",
+            "type": "shell",
+            "command": "cmake --build --preset macos",
+            "options": {
+                "cwd": "${workspaceFolder}"
+            },
+            "dependsOn": ["cmake: configure"],
+            "group": {
+                "kind": "build",
+                "isDefault": true
+            },
+            "detail": "CMake: Configure + Build OwlMonitor",
+            "presentation": {
+                "reveal": "always",
+                "panel": "shared"
+            },
+            "problemMatcher": ["$gcc"]
+        }
+    ]
+}

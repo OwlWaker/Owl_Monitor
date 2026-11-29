@@ -1,0 +1,13 @@
+@PACKAGE_INIT@
+if(NOT CMAKE_SYSTEM_NAME STREQUAL "Darwin")
+    set(vk_window_lib_FOUND FALSE)
+    set(vk_window_lib_NOT_FOUND_MESSAGE "vk_window_lib supports macOS only.")
+    return()
+endif()
+include(CMakeFindDependencyMacro)
+# Create the dependency targets referenced by the static library exports before loading them.
+find_dependency(Threads)
+set(VK_WINDOW_LIB_USE_VULKAN_LOADER @VK_WINDOW_LIB_USE_VULKAN_LOADER@)
+include("${CMAKE_CURRENT_LIST_DIR}/MoltenVK.cmake")
+include("${CMAKE_CURRENT_LIST_DIR}/vk_window_libTargets.cmake")
+check_required_components(vk_window_lib)

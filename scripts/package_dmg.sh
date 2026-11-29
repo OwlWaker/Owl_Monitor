@@ -1,48 +1,65 @@
 #!/bin/sh
-# 将 SwiftUI 构建产物打包为 OwlMonitor.app 与 OwlMonitor.dmg。
-#
-# 用法：./scripts/package_dmg.sh
-# 版本号优先从 Git tag（v1.0.0 -> 1.0.0）读取；无 tag 用 1.0。
 set -e
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-BIN="$ROOT/OwlMonitorApp/.build/release/OwlMonitorApp"
+BIN="$ROOT/target/owl_monitor"
 APP_NAME="OwlMonitor"
 APP="$ROOT/dist/$APP_NAME.app"
-STAGE="$ROOT/dist/stage"
 DMG="$ROOT/dist/$APP_NAME.dmg"
+
+MIN_MACOS="26.2"
+
+APP_ONLY=""
+for arg in "$@"; do
+    case "$arg" in
+        --app) APP_ONLY=1 ;;
+        *) echo "未知参数：$arg（可用：--app）" >&2; exit 2 ;;
+    esac
+done
+[ -n "$OWL_APP_ONLY" ] && APP_ONLY=1
 
 APP_VERSION=$(git -C "$ROOT" describe --tags --abbrev=0 2>/dev/null | sed 's/^v//')
 [ -z "$APP_VERSION" ] && APP_VERSION="1.0"
 
-# 图标源：icon/ 目录下第一个 PNG（可选）
 ICON_SRC=""
 for f in "$ROOT"/icon/*.png "$ROOT"/icon/*.PNG; do
     [ -f "$f" ] && { ICON_SRC="$f"; break; }
 done
 
 if [ ! -f "$BIN" ]; then
-    echo "未找到 $BIN，请先构建：swift build -c release --package-path OwlMonitorApp" >&2
+    echo "未找到 $BIN，请先构建：cmake --preset macos && cmake --build --preset macos" >&2
     exit 1
 fi
 
 echo "==> 制作 .app bundle"
-rm -rf "$APP" "$STAGE"
+rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
-cp "$BIN" "$APP/Contents/MacOS/$APP_NAME"
+cp "$BIN" "$APP/Contents/MacOS/owl_monitor"
+
+MVK_SRC=$(otool -L "$BIN" | awk '/MoltenVK/ {print $1; exit}')
+if [ -n "$MVK_SRC" ]; then
+    echo "==> 打包 MoltenVK 动态库：$MVK_SRC"
+    mkdir -p "$APP/Contents/Frameworks"
+    MVK_NAME=$(basename "$MVK_SRC")
+    cp "$MVK_SRC" "$APP/Contents/Frameworks/$MVK_NAME"
+    install_name_tool -change "$MVK_SRC" "@executable_path/../Frameworks/$MVK_NAME" \
+        "$APP/Contents/MacOS/owl_monitor"
+else
+    echo "警告：未在二进制里找到 MoltenVK 依赖，包内不附带动态库" >&2
+fi
 
 cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
-    <key>CFBundleExecutable</key><string>$APP_NAME</string>
+    <key>CFBundleExecutable</key><string>owl_monitor</string>
     <key>CFBundleIdentifier</key><string>com.owl.monitor</string>
-    <key>CFBundleName</key><string>$APP_NAME</string>
-    <key>CFBundleDisplayName</key><string>$APP_NAME</string>
+    <key>CFBundleName</key><string>OwlMonitor</string>
+    <key>CFBundleDisplayName</key><string>OwlMonitor</string>
     <key>CFBundlePackageType</key><string>APPL</string>
     <key>CFBundleShortVersionString</key><string>$APP_VERSION</string>
     <key>CFBundleVersion</key><string>$APP_VERSION</string>
-    <key>LSMinimumSystemVersion</key><string>26.0</string>
+    <key>LSMinimumSystemVersion</key><string>$MIN_MACOS</string>
     <key>NSHighResolutionCapable</key><true/>
 </dict></plist>
 PLIST
@@ -52,43 +69,62 @@ if [ -n "$ICON_SRC" ]; then
     ICONSET="$ROOT/dist/AppIcon.iconset"
     rm -rf "$ICONSET"
     mkdir -p "$ICONSET"
-    for s in 16 32 128 256 512; do
-        sips -z "$s" "$s" "$ICON_SRC" --out "$ICONSET/icon_${s}x${s}.png" >/dev/null
-        d=$((s * 2))
-        sips -z "$d" "$d" "$ICON_SRC" --out "$ICONSET/icon_${s}x${s}@2x.png" >/dev/null
-    done
+    make_icon() { sips -z "$2" "$2" "$ICON_SRC" --out "$ICONSET/$1" >/dev/null; }
+    make_icon icon_16x16.png 16
+    make_icon icon_16x16@2x.png 32
+    make_icon icon_32x32.png 32
+    make_icon icon_32x32@2x.png 64
+    make_icon icon_128x128.png 128
+    make_icon icon_128x128@2x.png 256
+    make_icon icon_256x256.png 256
+    make_icon icon_256x256@2x.png 512
+    make_icon icon_512x512.png 512
+    make_icon icon_512x512@2x.png 1024
     iconutil -c icns "$ICONSET" -o "$APP/Contents/Resources/AppIcon.icns"
     rm -rf "$ICONSET"
     /usr/libexec/PlistBuddy -c "Add :CFBundleIconFile string AppIcon" "$APP/Contents/Info.plist" 2>/dev/null || \
     /usr/libexec/PlistBuddy -c "Set :CFBundleIconFile AppIcon" "$APP/Contents/Info.plist" >/dev/null
 fi
 
-echo "==> 代码签名（ad-hoc，避免未签名被判‘已损坏’）"
-codesign --force --deep --sign - "$APP"
-
-echo "==> 制作 DMG"
-mkdir -p "$STAGE"
-cp -R "$APP" "$STAGE/"
-ln -s /Applications "$STAGE/Applications"
-
-if [ -f "$APP/Contents/Resources/AppIcon.icns" ]; then
-    # 先生成可读写 DMG，挂载后写入卷图标，再转为压缩 DMG
-    TMP="$ROOT/dist/.OwlMonitor.tmp.dmg"
-    rm -f "$TMP" "$DMG"
-    hdiutil create -volname "$APP_NAME" -srcfolder "$STAGE" -ov -format UDRW "$TMP" >/dev/null
-    MOUNT=$(hdiutil attach "$TMP" -nobrowse -readwrite | grep -o '/Volumes/[^ ]*' | head -1)
-    if [ -n "$MOUNT" ]; then
-        cp "$APP/Contents/Resources/AppIcon.icns" "$MOUNT/.VolumeIcon.icns" 2>/dev/null || true
-        SetFile -a C "$MOUNT" 2>/dev/null || true
-        hdiutil detach "$MOUNT" >/dev/null 2>&1 || true
-    fi
-    hdiutil convert "$TMP" -format UDZO -o "$DMG" >/dev/null
-    rm -f "$TMP"
+xattr -cr "$APP" 2>/dev/null || true
+if [ -n "$CODESIGN_IDENTITY" ]; then
+    echo "==> codesign 签名：$CODESIGN_IDENTITY"
+    codesign --force --options runtime --sign "$CODESIGN_IDENTITY" "$APP"
 else
-    rm -f "$DMG"
-    hdiutil create -volname "$APP_NAME" -srcfolder "$STAGE" -ov -format UDZO "$DMG" >/dev/null
+    echo "==> codesign ad-hoc 签名"
+    codesign --force --sign - "$APP"
 fi
 
-rm -rf "$APP" "$STAGE"
+xattr -d com.apple.FinderInfo "$APP" 2>/dev/null || true
+xattr -d "com.apple.fileprovider.fpfs#P" "$APP" 2>/dev/null || true
 
-echo "DMG: $DMG"
+echo "==> 清除 quarantine 属性"
+xattr -d com.apple.quarantine "$APP" 2>/dev/null || true
+
+if [ -n "$APP_ONLY" ]; then
+    echo "完成（已跳过 DMG）：$APP"
+    exit 0
+fi
+
+echo "==> 生成 $DMG"
+rm -f "$DMG"
+if [ -n "$OWL_USE_HDIUTIL" ] || ! command -v create-dmg >/dev/null 2>&1; then
+    STAGING="$ROOT/dist/staging"
+    rm -rf "$STAGING"
+    mkdir -p "$STAGING"
+    cp -R "$APP" "$STAGING/"
+    ln -s /Applications "$STAGING/Applications"
+    hdiutil create -volname "$APP_NAME" -srcfolder "$STAGING" -ov -format UDZO "$DMG" >/dev/null
+    rm -rf "$STAGING"
+else
+    create-dmg \
+        --volname "$APP_NAME" \
+        --window-pos 200 120 --window-size 600 400 \
+        --icon-size 100 \
+        --app-drop-link 450 120 \
+        --icon "$APP_NAME.app" 150 120 \
+        "$DMG" \
+        "$APP" >/dev/null
+fi
+
+echo "完成：$DMG"

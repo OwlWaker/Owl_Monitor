@@ -1,24 +1,16 @@
 {
+    "version": "0.2.0",
     "configurations": [
         {
-            "type": "swift",
+            "name": "OwlMonitor (macOS)",
+            "type": "cppdbg",
             "request": "launch",
+            "program": "${workspaceFolder}/target/owl_monitor",
             "args": [],
-            "cwd": "${workspaceFolder:Owl_Monitor}/OwlMonitorApp",
-            "name": "Debug OwlMonitorApp (OwlMonitorApp)",
-            "target": "OwlMonitorApp",
-            "configuration": "debug",
-            "preLaunchTask": "swift: Build Debug OwlMonitorApp (OwlMonitorApp)"
-        },
-        {
-            "type": "swift",
-            "request": "launch",
-            "args": [],
-            "cwd": "${workspaceFolder:Owl_Monitor}/OwlMonitorApp",
-            "name": "Release OwlMonitorApp (OwlMonitorApp)",
-            "target": "OwlMonitorApp",
-            "configuration": "release",
-            "preLaunchTask": "swift: Build Release OwlMonitorApp (OwlMonitorApp)"
+            "stopAtEntry": false,
+            "cwd": "${userHome}",
+            "MIMode": "lldb",
+            "preLaunchTask": "build with CMake"
         }
     ]
 }

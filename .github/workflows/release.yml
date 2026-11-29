@@ -1,6 +1,5 @@
 name: Build DMG Release
 
-# 在推送一个 v* 版本号 tag 时触发（例如 v1.0.0）
 on:
   push:
     tags:
@@ -13,18 +12,24 @@ jobs:
   build:
     runs-on: macos-26
     env:
-      DEVELOPER_DIR: /Applications/Xcode.app/Contents/Developer
+      OWL_USE_HDIUTIL: "1"
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Build (release)
+      - name: Install Vulkan toolchain
+        run: brew install molten-vk vulkan-headers shaderc
+
+      - name: Configure & Build
         run: |
-          swift build -c release --package-path OwlMonitorApp
+          cmake --preset macos
+          cmake --build --preset macos
+
+      - name: Run unit tests
+        run: ctest --test-dir build/macos --output-on-failure
 
       - name: Package DMG
         run: |
-          chmod +x scripts/package_dmg.sh
           ./scripts/package_dmg.sh
 
       - name: Upload DMG to Release

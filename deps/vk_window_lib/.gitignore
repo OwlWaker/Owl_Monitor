@@ -1,0 +1,8 @@
+# Locally generated build and distribution directories.
+/out/
+/target/
+/build*/
+/dist*/
+
+.DS_Store
+/AGENTS.md

@@ -1,0 +1,6 @@
+{
+    // Use compiler diagnostics to avoid duplicate IntelliSense warnings.
+    "C_Cpp.errorSquiggles": "disabled",
+    // Use the macos preset from CMakePresets.json
+    "cmake.useCMakePresets": "always"
+}
