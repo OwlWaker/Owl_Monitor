@@ -241,7 +241,7 @@ struct Palette
 constexpr Palette kLightTheme{
     .shell = vk_window_lib::color_purple_100,
     .glass_shell = ColorSetAlpha(vk_window_lib::color_purple_200, 0.75f),
-    .page = vk_window_lib::color_white,
+    .page = ColorSetAlpha(vk_window_lib::color_white, 0.5f),
     .card = vk_window_lib::color_white,
     .border = ColorSetAlpha(vk_window_lib::color_gray_800, 0.14f),
     .row = vk_window_lib::color_white,
@@ -267,7 +267,7 @@ constexpr Palette kLightTheme{
 constexpr Palette kDarkTheme{
     .shell = vk_window_lib::color_gray_900,
     .glass_shell = ColorSetAlpha(vk_window_lib::color_purple_900, 0.01f),
-    .page = Gray(0x18),
+    .page = ColorSetAlpha(Gray(0x18), 0.5f),
     .card = Gray(0x2c),
     .border = ColorSetAlpha(vk_window_lib::color_purple_100, 0.16f),
     .row = Gray(0x22),
