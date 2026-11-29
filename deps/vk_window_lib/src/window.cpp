@@ -9,6 +9,7 @@
 #include <GLFW/glfw3.h>
 #include <GLFW/glfw3native.h>
 
+#include "image.hpp"
 #include "window.hpp"
 
 namespace vk_window_lib
@@ -525,6 +526,12 @@ GraphicsDevice Window::GetGraphicsDevice() const
 Texture Window::CreateTexture(PixelSize size, std::span<const std::uint8_t> rgba8, TextureOptions options)
 {
     return impl_->renderer.CreateTexture(size, rgba8, options);
+}
+
+Texture Window::CreateTextureFromImage(CGImage* image, PixelSize size, TextureOptions options)
+{
+    impl_->renderer.RequireIdle("CreateTextureFromImage");
+    return CreateTexture(size, DecodeNativeImage(image, size), options);
 }
 
 Texture Window::LoadTexture(std::string_view path, TextureOptions options)

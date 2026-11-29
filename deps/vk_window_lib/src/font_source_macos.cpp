@@ -9,19 +9,11 @@
 #include <utility>
 #include <vector>
 
+#include "cf_handle.hpp"
 #include "font.hpp"
 
 namespace vk_window_lib
 {
-/** @brief Releases an owning reference created or explicitly retained by Core Foundation. */
-template <typename T> struct CFReleaseObject
-{
-    void operator()(const T* object) const noexcept
-    {
-        if (object) CFRelease(object);
-    }
-};
-template <typename T> using CFHandle = std::unique_ptr<const T, CFReleaseObject<T>>;
 using FontHandle = CFHandle<__CTFont>;
 
 static bool IsVariationSelector(unsigned int cp)

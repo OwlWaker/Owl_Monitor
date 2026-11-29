@@ -120,7 +120,7 @@ int main()
     input::InputState state;
 
     CHECK_NEAR(state.ScrollDelta(), 0.0, 1e-9);
-    CHECK(!state.Changed());
+    CHECK(!state.Keys().Any());
 
     CheckScroll(state);
     CheckTextAndKeys(state);

@@ -46,9 +46,12 @@ void CheckRect()
 
 void CheckColor()
 {
-    const Color lightened = ColorLighten({0.0f, 0.0f, 0.0f, 1.0f}, 0.25f);
-    CHECK_NEAR(lightened.r, 0.25, 1e-6);
-    CHECK_NEAR(lightened.a, 1.0, 1e-6);
+    constexpr Color base = vk_window_lib::MakeColorFromHex(0x804020);
+    constexpr Color translucent = vk_window_lib::WithAlpha(base, 0.25f);
+    CHECK_NEAR(translucent.r, 128.0 / 255.0, 1e-6);
+    CHECK_NEAR(translucent.g, 64.0 / 255.0, 1e-6);
+    CHECK_NEAR(translucent.b, 32.0 / 255.0, 1e-6);
+    CHECK_NEAR(translucent.a, 0.25, 1e-6);
 }
 
 void CheckHistory()

@@ -138,15 +138,15 @@ scripts/package_dmg.sh           # .app / DMG packaging
 
 ## Rendering architecture
 
-The UI lays out widgets and handles input once per frame. It queues drawing calls in layer
-order while querying text metrics and uploading new process icons outside an active drawing.
+The app handles clicks before preparing the visible page. It queries text metrics, prepares glyphs, and uploads new process
+icons before drawing the page through the library.
 
 - **Text**: the app prepares the visible page's labels with `CacheText` before `Redraw`.
   The library handles horizontal alignment and reports missing cached glyphs as `FontUsageError`.
-- **Drawing**: the app submits the queued draws between `Redraw` and `Present`.
+- **Drawing**: the app calls drawing methods between `Redraw` and `Present`.
   The library handles drawing in logical points and clipping via `PushScissor` and `PopScissor`.
-- **Icons**: AppKit supplies the icons. The app converts them to straight sRGB RGBA8 and caches
-  the uploaded textures until their processes leave the sampled list.
+- **Icons**: AppKit supplies the icons. The library converts and uploads them as straight sRGB RGBA8.
+  The app caches textures until their processes leave the sampled list.
 
 ## Known limitations
 
@@ -289,11 +289,11 @@ scripts/package_dmg.sh           # .app / DMG 打包
 
 ## 渲染架构
 
-界面每帧只计算一次控件布局并处理一次输入。应用按图层顺序保留绘制调用，在开启绘制前查询文字度量并上传新的进程图标。
+应用先处理点击，再准备当前页面。通过库绘制页面前，应用查询文字度量、准备字形并上传新的进程图标。
 
 - **文字**：应用在 `Redraw` 前通过 `CacheText` 准备当前页面的文字。库负责水平对齐，缺少缓存字形时会抛出 `FontUsageError`。
 - **绘制**：应用在 `Redraw` 与 `Present` 之间提交绘制调用。库按逻辑点绘制，并通过 `PushScissor` 和 `PopScissor` 裁剪。
-- **图标**：AppKit 提供原始图标。应用将它们转成直通 sRGB RGBA8，上传并缓存纹理，直到进程离开采样列表。
+- **图标**：AppKit 提供原始图标。库将它们转换为直通 sRGB RGBA8 并上传。应用缓存纹理，直到进程离开采样列表。
 
 ## 已知限制
 

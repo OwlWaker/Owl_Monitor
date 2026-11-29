@@ -14,6 +14,8 @@
 #include <vk_window_lib/graphics_device.hpp>
 #include <vk_window_lib/texture.hpp>
 
+struct CGImage;
+
 namespace vk_window_lib
 {
 /** @brief Native error reported by the GLFW window interface. */
@@ -325,6 +327,8 @@ class Window
     /// @exception UsageError The size is invalid, the pixel count does not match, or the window is currently drawing.
     /// @exception Error Image creation or upload failed.
     Texture CreateTexture(PixelSize size, std::span<const std::uint8_t> rgba8, TextureOptions options = {});
+    /** @brief Uploads a borrowed Core Graphics image, resized to size, as straight sRGB RGBA8. Call outside an active drawing. */
+    Texture CreateTextureFromImage(CGImage* image, PixelSize size, TextureOptions options = {});
     /// @brief Reads an image from a file outside a frame and creates a shared texture, supporting formats ImageIO can decode.
     /// @note EXIF orientation is applied automatically; the returned size and pixels are in display orientation.
     /// @exception Error The file cannot be read or decoded, or texture creation failed.

@@ -239,6 +239,11 @@ struct TextureOptions
 
 Texture creation and updates both run outside a frame. The first upload waits for the upload fence, so data is already visible when sampled later from any window queue.
 
+### macOS Native Images
+
+`Window::CreateTextureFromImage(CGImage*, PixelSize, TextureOptions = {})` takes a borrowed Core Graphics image
+(`CGImageRef`), resizes it to the requested pixel dimensions, and uploads it as straight sRGB RGBA8. Call it outside an active frame. A null image or nonpositive dimensions throw `UsageError`. Conversion and upload failures throw `Error`.
+
 ### Drawing
 
 ```cpp
@@ -1039,7 +1044,11 @@ struct Color
 
 ```cpp
 inline constexpr Color MakeColor(float r, float g, float b, float a);
+inline constexpr Color MakeColorFromHex(std::uint32_t rgb, float alpha = 1.0f);
+inline constexpr Color WithAlpha(Color color, float alpha);
 ```
+
+`MakeColorFromHex` converts packed `0xRRGGBB` to straight sRGB channels. `WithAlpha` replaces the linear opacity and preserves RGB.
 
 The optional [color_palette.hpp](../include/vk_window_lib/color_palette.hpp) provides the following `inline constexpr Color` constants:
 
@@ -1683,6 +1692,11 @@ struct TextureOptions
 | Texture::Update | 替换整数像素区域；区域必须完全落在纹理内，数据长度等于 `width * height * 4`。有 mip 时会重建 mip，并等待设备空闲以避免覆盖在途采样 |
 
 纹理创建和更新都在帧外执行。首次上传会等待上传栅栏完成，确保随后使用任意窗口队列采样时数据已经可见。
+
+#### macOS 原生图像
+
+`Window::CreateTextureFromImage(CGImage*, PixelSize, TextureOptions = {})` 借用 Core Graphics 图像（`CGImageRef`），
+将其缩放到指定像素尺寸，并按直通 sRGB RGBA8 上传。在帧外调用。空图像或非正尺寸会抛出 `UsageError`，转换或上传失败会抛出 `Error`。
 
 #### 绘制
 
@@ -2484,7 +2498,11 @@ struct Color
 
 ```cpp
 inline constexpr Color MakeColor(float r, float g, float b, float a);
+inline constexpr Color MakeColorFromHex(std::uint32_t rgb, float alpha = 1.0f);
+inline constexpr Color WithAlpha(Color color, float alpha);
 ```
+
+`MakeColorFromHex` 将打包的 `0xRRGGBB` 转为直通 sRGB 通道。`WithAlpha` 替换线性不透明度并保留 RGB。
 
 可选 [color_palette.hpp](../include/vk_window_lib/color_palette.hpp) 提供以下 `inline constexpr Color` 常量：
 

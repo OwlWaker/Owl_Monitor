@@ -20,8 +20,8 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_OBJCXX_STANDARD 20)
 set(CMAKE_OBJCXX_STANDARD_REQUIRED ON)
 
-set(VK_WINDOW_LIB_BUILD_TESTS OFF CACHE BOOL "" FORCE)
-set(VK_WINDOW_LIB_BUILD_DESKTOP_DEMO OFF CACHE BOOL "" FORCE)
+set(VK_WINDOW_LIB_BUILD_TESTS OFF)
+set(VK_WINDOW_LIB_BUILD_DESKTOP_DEMO OFF)
 set(VK_WINDOW_LIB_WERROR OFF CACHE BOOL "Treat vk_window_lib warnings as errors" FORCE)
 add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/deps/vk_window_lib"
                  "${CMAKE_BINARY_DIR}/vk_window_lib")
@@ -36,20 +36,13 @@ endif()
 string(REGEX REPLACE "^v" "" OWL_VERSION "${OWL_VERSION}")
 message(STATUS "OwlMonitor version: ${OWL_VERSION}")
 
-if(APPLE)
-    find_library(IOKIT_FRAMEWORK IOKit REQUIRED)
-    find_library(COREGRAPHICS_FRAMEWORK CoreGraphics REQUIRED)
-    find_library(APPKIT_FRAMEWORK AppKit REQUIRED)
-endif()
-
 add_library(owl_monitor_app STATIC src/owl_monitor.cpp src/system.mm)
 target_include_directories(owl_monitor_app PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src")
 target_compile_options(owl_monitor_app PRIVATE -Wall -Wextra)
 target_compile_definitions(owl_monitor_app PRIVATE OWL_VERSION="${OWL_VERSION}")
 target_link_libraries(owl_monitor_app PUBLIC vk_window_lib::vk_window_lib)
 if(APPLE)
-    target_link_libraries(owl_monitor_app PRIVATE proc ${IOKIT_FRAMEWORK}
-                          ${COREGRAPHICS_FRAMEWORK} ${APPKIT_FRAMEWORK})
+    target_link_libraries(owl_monitor_app PRIVATE proc "-framework IOKit" "-framework CoreGraphics" "-framework AppKit")
 endif()
 
 add_executable(owl_monitor src/main.cpp)

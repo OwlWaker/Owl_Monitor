@@ -1,12 +1,12 @@
 // Standard library headers
 #include <algorithm>
-#include <array>
 #include <cctype>
 #include <chrono>
 #include <cstdint>
 #include <errno.h>
 #include <libproc.h>
 #include <mach/mach.h>
+#include <memory>
 #include <signal.h>
 #include <string>
 #include <sys/mount.h>
@@ -30,50 +30,7 @@
 #include "platform.hpp"
 #include "system.hpp"
 
-class CFRef
-{
-  public:
-    explicit CFRef(CFTypeRef ref = nullptr) : ref_(ref) {}
-    ~CFRef()
-    {
-        Reset();
-    }
-
-    CFRef(const CFRef&) = delete;
-    CFRef& operator=(const CFRef&) = delete;
-
-    CFRef(CFRef&& other) noexcept : ref_(other.Release()) {}
-    CFRef& operator=(CFRef&& other) noexcept
-    {
-        if (this != &other)
-        {
-            Reset();
-            ref_ = other.Release();
-        }
-        return *this;
-    }
-
-    CFTypeRef Get() const
-    {
-        return ref_;
-    }
-
-    CFTypeRef Release()
-    {
-        CFTypeRef ref = ref_;
-        ref_ = nullptr;
-        return ref;
-    }
-
-    void Reset(CFTypeRef ref = nullptr)
-    {
-        if (ref_) CFRelease(ref_);
-        ref_ = ref;
-    }
-
-  private:
-    CFTypeRef ref_ = nullptr;
-};
+using CFRef = std::unique_ptr<const void, decltype(&CFRelease)>;
 
 namespace sys
 {
@@ -521,9 +478,9 @@ namespace sys
 std::unordered_set<int> AppWindowPids()
 {
     std::unordered_set<int> pids;
-    CFRef list(CGWindowListCopyWindowInfo(kCGWindowListOptionAll | kCGWindowListExcludeDesktopElements, kCGNullWindowID));
-    if (!list.Get()) return pids;
-    CFArrayRef array = (CFArrayRef)list.Get();
+    CFRef list(CGWindowListCopyWindowInfo(kCGWindowListOptionAll | kCGWindowListExcludeDesktopElements, kCGNullWindowID), CFRelease);
+    if (!list.get()) return pids;
+    CFArrayRef array = (CFArrayRef)list.get();
     for (CFIndex i = 0; i < CFArrayGetCount(array); ++i)
     {
         CFDictionaryRef window = (CFDictionaryRef)CFArrayGetValueAtIndex(array, i);
@@ -588,9 +545,9 @@ std::string OsVersion()
 
 bool SystemDarkMode()
 {
-    CFRef value(CFPreferencesCopyAppValue(CFSTR("AppleInterfaceStyle"), kCFPreferencesAnyApplication));
-    return value.Get() && CFGetTypeID(value.Get()) == CFStringGetTypeID() &&
-           CFStringCompare((CFStringRef)value.Get(), CFSTR("Dark"), 0) == kCFCompareEqualTo;
+    CFRef value(CFPreferencesCopyAppValue(CFSTR("AppleInterfaceStyle"), kCFPreferencesAnyApplication), CFRelease);
+    return value.get() && CFGetTypeID(value.get()) == CFStringGetTypeID() &&
+           CFStringCompare((CFStringRef)value.get(), CFSTR("Dark"), 0) == kCFCompareEqualTo;
 }
 
 }
@@ -609,31 +566,7 @@ vk_window_lib::Texture LoadAppIcon(vk_window_lib::Window& window, int pid)
         CGImageRef icon = [image CGImageForProposedRect:&bounds context:nil hints:nil];
         if (!icon) return {};
 
-        std::array<std::uint8_t, kSize * kSize * 4> rgba{};
-        CGColorSpaceRef color_space = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
-        if (!color_space) return {};
-
-        const CGBitmapInfo format = static_cast<CGBitmapInfo>(kCGImageAlphaPremultipliedLast) | kCGBitmapByteOrder32Big;
-        CGContextRef context = CGBitmapContextCreate(rgba.data(), kSize, kSize, 8, kSize * 4, color_space, format);
-        CGColorSpaceRelease(color_space);
-        if (!context) return {};
-
-        CGContextDrawImage(context, CGRectMake(0, 0, kSize, kSize), icon);
-        CGContextRelease(context);
-
-        // Core Graphics produces premultiplied pixels. CreateTexture takes straight RGBA8.
-        for (std::size_t i = 0; i < rgba.size(); i += 4)
-        {
-            const unsigned int alpha = rgba[i + 3];
-            if (alpha == 0 || alpha == 255) continue;
-
-            for (std::size_t channel = 0; channel < 3; ++channel)
-            {
-                auto& value = rgba[i + channel];
-                value = static_cast<std::uint8_t>(std::min(255u, (value * 255u + alpha / 2u) / alpha));
-            }
-        }
-        return window.CreateTexture({kSize, kSize}, rgba);
+        return window.CreateTextureFromImage(icon, {kSize, kSize});
     }
 }
 

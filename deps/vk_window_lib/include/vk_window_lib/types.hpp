@@ -1,4 +1,5 @@
 #pragma once
+#include <cstdint>
 #include <stdexcept>
 
 namespace vk_window_lib
@@ -21,6 +22,20 @@ struct Color
 inline constexpr Color MakeColor(float r, float g, float b, float a)
 {
     return {r, g, b, a};
+}
+
+/** @brief Constructs a straight sRGB color from packed 0xRRGGBB and linear opacity. */
+inline constexpr Color MakeColorFromHex(std::uint32_t rgb, float alpha = 1.0f)
+{
+    return MakeColor(static_cast<float>((rgb >> 16) & 0xff) / 255.0f, static_cast<float>((rgb >> 8) & 0xff) / 255.0f,
+                     static_cast<float>(rgb & 0xff) / 255.0f, alpha);
+}
+
+/** @brief Replaces the linear opacity while preserving the straight sRGB channels. */
+inline constexpr Color WithAlpha(Color color, float alpha)
+{
+    color.a = alpha;
+    return color;
 }
 
 /** @brief Floating-point size expressed in logical points. */

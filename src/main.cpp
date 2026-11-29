@@ -66,12 +66,13 @@ int main()
 
                 case WindowEventType::Resized:
 
-                    task_manager.Resize(event.size);
-                    need_redraw = true;
+                    need_redraw |= task_manager.Resize(event.size);
                     break;
 
+                case WindowEventType::PointerMove:
+                case WindowEventType::PointerEnter:
+                case WindowEventType::PointerLeave:
                 case WindowEventType::Refresh:
-                case WindowEventType::ContentScaleChanged:
                 case WindowEventType::FramebufferResized:
                 case WindowEventType::Restored:
                 case WindowEventType::Unmaximized: need_redraw = true; break;
@@ -86,12 +87,14 @@ int main()
             last = now;
 
             need_redraw |= task_manager.Update(input.ScrollDelta(), input.Keys(), dt);
-            need_redraw |= input.Changed() || click.has_value();
+            need_redraw |= click.has_value();
 
             if (need_redraw)
             {
-                Point mouse = window.GetMousePosition();
+                Point mouse;
                 if (click) mouse = *click;
+
+                else mouse = window.GetMousePosition();
 
                 draw({mouse.x, mouse.y, click.has_value()});
                 need_redraw = window.NeedsPresentationRetry();

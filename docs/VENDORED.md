@@ -25,14 +25,14 @@ The snapshot includes the upstream source tree and omits `.git/`, `.github/`, `.
 | `examples/`, `tests/`, `docs/` | upstream reference material; neither target is built here |
 | `LICENSE`, `README.md`, `CHANGELOG.md` | upstream license and documentation |
 
-OwlMonitor carries a local patch that makes `Point` and `Rect` operations `constexpr` for compile-time use.
-The patch affects `include/vk_window_lib/types.hpp`, `src/core.cpp`, and `docs/API.md` in the vendored tree.
+OwlMonitor carries local changes for `constexpr` geometry, shared color helpers, and texture creation from a Core Graphics image.
+Both file images and native images use the same straight sRGB RGBA8 conversion.
 Root `CMakeLists.txt` sets `VK_WINDOW_LIB_BUILD_TESTS`, `VK_WINDOW_LIB_BUILD_DESKTOP_DEMO`, and
 `VK_WINDOW_LIB_WERROR` to `OFF` and adds the directory with `add_subdirectory`.
 
 ## Updating
 
-1. Update `deps/vk_window_lib/` from the upstream release, including its `deps/glfw/`, and carry forward the `constexpr` patch.
+1. Update `deps/vk_window_lib/` from the upstream release, including its `deps/glfw/`, and carry forward the local changes.
 2. Keep this file's version/commit fields in sync.
 3. Rebuild and run `ctest --test-dir build/macos --output-on-failure`.
 4. For rendering changes, also run the opt-in GPU test with
@@ -69,14 +69,14 @@ OwlMonitor 通过 **vk_window_lib** 提供窗口、输入和二维绘制功能�
 | `examples/`、`tests/`、`docs/` | 上游参考资料，OwlMonitor 构建时不编译上游示例和测试 |
 | `LICENSE`、`README.md`、`CHANGELOG.md` | 上游许可证和文档 |
 
-OwlMonitor 带有一项本地补丁，将 `Point` 和 `Rect` 的操作设为 `constexpr`，以便在编译期使用。
-补丁涉及快照内的 `include/vk_window_lib/types.hpp`、`src/core.cpp` 和 `docs/API.md`。
+OwlMonitor 带有本地修改，支持 `constexpr` 几何运算、共用颜色函数，以及从 Core Graphics 图像创建纹理。
+文件图像和原生图像使用同一套直通 sRGB RGBA8 转换。
 根目录的 `CMakeLists.txt` 将 `VK_WINDOW_LIB_BUILD_TESTS`、`VK_WINDOW_LIB_BUILD_DESKTOP_DEMO` 和
 `VK_WINDOW_LIB_WERROR` 设为 `OFF`，并使用 `add_subdirectory` 引入该目录。
 
 ### 更新步骤
 
-1. 从上游发布版本更新 `deps/vk_window_lib/`，包括其中的 `deps/glfw/`，并保留 `constexpr` 补丁。
+1. 从上游发布版本更新 `deps/vk_window_lib/`，包括其中的 `deps/glfw/`，并保留本地修改。
 2. 同步更新本文的版本和提交信息。
 3. 重新构建并运行 `ctest --test-dir build/macos --output-on-failure`。
 4. 涉及绘制改动时，再用

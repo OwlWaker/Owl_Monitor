@@ -38,14 +38,8 @@ class InputState
         return keys_;
     }
 
-    bool Changed() const
-    {
-        return mouse_moved_ || keys_.Any() || scroll_accum_ != 0.0;
-    }
-
   private:
     double scroll_accum_ = 0.0;
-    bool mouse_moved_ = false;
     KeyEvents keys_;
 };
 

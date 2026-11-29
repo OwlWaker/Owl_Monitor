@@ -16,17 +16,6 @@ class Frame;
 
 vk_window_lib::WindowOptions CreateWindowOptions();
 
-// Core declarations
-inline constexpr Color ColorLighten(Color c, float amount)
-{
-    return {c.r + (1.0f - c.r) * amount, c.g + (1.0f - c.g) * amount, c.b + (1.0f - c.b) * amount, c.a};
-}
-
-inline constexpr Color ColorSetAlpha(Color c, float alpha)
-{
-    return {c.r, c.g, c.b, alpha};
-}
-
 struct History
 {
     static constexpr int kHist = 60;
@@ -181,7 +170,7 @@ struct ProcessesPanel
 
   private:
     void DrawHeader(Frame& r, UiFrame& ui);
-    void DrawTotalRow(Frame& r);
+    void DrawTotalRow(Frame& r, double disk);
     void DrawProcessRow(Frame& r, UiFrame& ui, const sys::ProcInfo& p, int index, float y, bool over_list, double max_cpu, double max_mem,
                         double max_disk);
     void DrawScrollBar(Frame& r, RectF list, float content_h);
@@ -219,7 +208,7 @@ class TaskManager
     TaskManager(const TaskManager&) = delete;
     TaskManager& operator=(const TaskManager&) = delete;
 
-    void Resize(vk_window_lib::Size size);
+    bool Resize(vk_window_lib::Size size);
 
     bool Update(double scroll_delta, const input::KeyEvents& keys, float dt);
     bool DrawFrame(UiFrame ui);
@@ -233,10 +222,12 @@ class TaskManager
         About
     };
 
+    bool DrawContents(Frame& r, UiFrame& ui);
     void DrawNavigation(Frame& r, UiFrame& ui);
     void DrawTitleBar(Frame& r);
     bool DrawSearchField(Frame& r, UiFrame& ui);
     void DrawEndButton(Frame& r, UiFrame& ui);
+    bool HasLiquidGlass() const;
     void SetLiquidGlass(bool enabled);
 
     void UpdateEndProcess(float dt);
@@ -282,14 +273,13 @@ class TaskManager
         float perf_interval = 1.0f;
         float proc_interval = 2.0f;
         float end_wait = 2.0f;
-        bool liquid_glass = true;
     } settings_page_;
 
     int last_hover_id_ = -1;
     bool redraw_request_ = false;
 
     vk_window_lib::Window& window_;
-    vk_window_lib::Size size_{};
+    vk_window_lib::Size layout_size_{};
     UiLayout layout_;
 
     Page page_ = Page::Overview;
@@ -299,6 +289,7 @@ class TaskManager
     std::vector<sys::ProcInfo> procs_;
     sys::CpuInfo cpu_;
     sys::GpuInfo gpu_;
+    const std::string os_version_;
     History hist_;
     Charts charts_{hist_};
     OverviewPanel overview_panel_{*this};
