@@ -211,6 +211,7 @@ constexpr Color Rgb(std::uint32_t hex, float alpha = 1.0f)
 struct Palette
 {
     Color shell;
+    Color glass_shell;
     Color page;
     Color card;
     Color border;
@@ -235,12 +236,13 @@ struct Palette
 };
 
 constexpr Palette kLightTheme{
-    .shell = Rgb(0xe9ebfa, 0.62f),
-    .page = Rgb(0xf8f9fd, 0.91f),
+    .shell = Rgb(0xe9ebfa),
+    .glass_shell = Rgb(0xe2d5ff, 0.62f),
+    .page = Rgb(0xffffff),
     .card = Rgb(0xffffff),
     .border = Rgb(0x252243, 0.14f),
-    .row = Rgb(0xfcfdff),
-    .header = Rgb(0xf0f2f9),
+    .row = Rgb(0xffffff),
+    .header = Rgb(0xf6f7fb),
     .selected = Rgb(0x5649a5, 0.13f),
     .text = Rgb(0x1d2030),
     .secondary = Rgb(0x464d60),
@@ -254,32 +256,33 @@ constexpr Palette kLightTheme{
     .yellow = Rgb(0xa56d16),
     .orange = Rgb(0xb64e59),
     .purple = Rgb(0x7851b3),
-    .plot = Rgb(0xfafaff),
+    .plot = Rgb(0xfcfdff),
     .divider = Rgb(0x252243, 0.10f),
     .grid = Rgb(0x63518e, 0.16f),
 };
 
 constexpr Palette kDarkTheme{
-    .shell = Rgb(0x161722, 0.74f),
-    .page = Rgb(0x212330, 0.91f),
-    .card = Rgb(0x292b3a),
+    .shell = Rgb(0x161722),
+    .glass_shell = Rgb(0x38264f, 0.74f),
+    .page = Rgb(0x343640),
+    .card = Rgb(0x3d3f4b),
     .border = Rgb(0xf2edff, 0.16f),
-    .row = Rgb(0x232532),
-    .header = Rgb(0x2d3040),
+    .row = Rgb(0x363844),
+    .header = Rgb(0x414451),
     .selected = Rgb(0xada0ff, 0.20f),
     .text = Rgb(0xf3f2fb),
     .secondary = Rgb(0xc7c9d8),
-    .muted = Rgb(0xa8acc2),
+    .muted = Rgb(0xb6bbd0),
     .accent = Rgb(0xb9a7ff),
     .on_accent = Rgb(0x221943),
     .hover = Rgb(0xf0eaff, 0.09f),
-    .track = Rgb(0x414457),
+    .track = Rgb(0x505361),
     .blue = Rgb(0x9aaeff),
     .green = Rgb(0x65c7a2),
     .yellow = Rgb(0xe2b36b),
     .orange = Rgb(0xef9299),
     .purple = Rgb(0xc5a5ff),
-    .plot = Rgb(0x262839),
+    .plot = Rgb(0x393b48),
     .divider = Rgb(0xf2edff, 0.10f),
     .grid = Rgb(0xcec2fa, 0.15f),
 };
@@ -1096,7 +1099,7 @@ bool TaskManager::DrawFrame(UiFrame ui)
 
     Color background = palette.shell;
 
-    if (!settings_page_.liquid_glass) background.a = 1.0f;
+    if (settings_page_.liquid_glass) background = palette.glass_shell;
 
     return r.Present(background);
 }
