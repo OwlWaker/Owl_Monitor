@@ -2,8 +2,8 @@
 target/
 build/
 
-# visual_ui 的源码已并入 src/，构建产物同样落在 target/ 与 build/
-# visual_ui is merged into src/; its build output lands in target/ and build/ as well
+# vk_window_lib 随仓库放在 deps/vk_window_lib，它自己的构建产物也落在 build/ 内
+# vk_window_lib is vendored under deps/; its build output also lands under build/
 
 # IDE
 *.user
@@ -18,4 +18,6 @@ dist/
 
 # macOS
 .DS_Store
+
+/AGENTS.md
 

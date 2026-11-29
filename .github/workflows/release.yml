@@ -1,28 +1,22 @@
-name: Build DMG Release
+name: Verify Release DMG Build
 
-# 在推送一个 v* 版本号 tag 时触发（例如 v1.0.0）
 on:
   push:
     tags:
       - 'v*'
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   build:
-    runs-on: macos-14
+    runs-on: macos-26
     env:
-      # CI 里 create-dmg 依赖 Finder AppleScript 授权会失败，强制走 hdiutil + Applications 快捷方式
       OWL_USE_HDIUTIL: "1"
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
-      # 渲染后端 visual_ui 的源码已并入 src/，GLFW 在 deps/glfw，CI 不需要再检出
-      # 额外仓库；只装 Vulkan 头、MoltenVK 与构建期的 glslc。
-      # visual_ui lives in src/ and GLFW in deps/glfw, so CI needs no extra checkout;
-      # only the Vulkan toolchain has to be installed.
       - name: Install Vulkan toolchain
         run: brew install molten-vk vulkan-headers shaderc
 
@@ -37,8 +31,3 @@ jobs:
       - name: Package DMG
         run: |
           ./scripts/package_dmg.sh
-
-      - name: Upload DMG to Release
-        uses: softprops/action-gh-release@v2
-        with:
-          files: dist/OwlMonitor.dmg

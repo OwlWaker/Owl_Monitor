@@ -1,34 +1,12 @@
-# 代码风格配置 code style config
-# 基于 Owl Client：4 空格缩进、100 列、所有大括号另起一行、指针左对齐、include 自动分组排序
 BasedOnStyle: LLVM
 IndentWidth: 4
 TabWidth: 4
 UseTab: Never
-ColumnLimit: 105
-# 注释文字一律不重排：注释是手写的，重排会把 cmake 那边「中文一段 + 英文一段」的成对写法混到一起，
-# 也会折坏 src 下的中文行
-# Comment text is never re-flowed: the comments are hand written, and an automatic re-flow mixes the
-# paired "Chinese paragraph + English paragraph" style used in cmake onto the same lines, and re-wraps
-# the Chinese lines under src
+ColumnLimit: 150
+# Preserve comment line breaks in source files.
 ReflowComments: false
 PointerAlignment: Left
-DerivePointerAlignment: false
-SortIncludes: true
-IncludeBlocks: Regroup
-# include 分组排序：windows.h 最先，其次是引号头（项目头），最后是其余尖括号头
-# Include grouping: windows.h first, then quoted project headers, then the remaining angle bracket headers
-IncludeCategories:
-  # windows.h 必须排在 GLFW 与 glad 之前，否则 glfw3.h 先定义 APIENTRY，minwindef.h 再定义就是 C4005
-  # 项目头里也有含 glfw3.h 的，所以 windows.h 的优先级要高于引号头
-  # windows.h must come before GLFW and glad, otherwise glfw3.h defines APIENTRY first and minwindef.h redefines it
-  # Project headers may pull in glfw3.h as well, so windows.h outranks the quoted headers
-  - Regex: '^<windows\.h>'
-    Priority: 1
-  - Regex: '^<'
-    Priority: 3
-  - Regex: '.*'
-    Priority: 2
-AlignTrailingComments: true
+SortIncludes: false
 FixNamespaceComments: false
 BreakBeforeBraces: Custom
 BraceWrapping:
@@ -41,5 +19,8 @@ BraceWrapping:
   AfterUnion: true
   BeforeCatch: true
   BeforeElse: true
-  IndentBraces: false
+  BeforeWhile: true
 AllowShortFunctionsOnASingleLine: Empty
+# Short branch and loop formatting follows the conventions in AGENTS.md.
+AllowShortIfStatementsOnASingleLine: AllIfsAndElse
+AllowShortCaseLabelsOnASingleLine: true
