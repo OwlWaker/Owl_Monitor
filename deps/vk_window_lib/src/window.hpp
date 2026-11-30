@@ -30,15 +30,11 @@ template <class Function, class... Args> auto CallWindowApi(const char* operatio
     if constexpr (std::is_void_v<std::invoke_result_t<Function, Args...>>)
     {
         std::invoke(function, std::forward<Args>(args)...);
-        /** @brief Reads and clears the current thread's GLFW error immediately.
-         * @exception WindowError GLFW reported an error. The exception contains the call name and original error code. */
         CheckWindowApi(operation);
     }
     else
     {
         auto result = std::invoke(function, std::forward<Args>(args)...);
-        /** @brief Reads and clears the current thread's GLFW error immediately.
-         * @exception WindowError GLFW reported an error. The exception contains the call name and original error code. */
         CheckWindowApi(operation);
         return result;
     }
@@ -123,8 +119,6 @@ class WindowEvents
     void SynchronizeDrawableSize();
     /** @brief Removes the front event; returns false when the queue is empty. */
     bool PollEvent(WindowEvent& event);
-    /** @brief Removes the front event; returns an empty value when the queue is empty. */
-    std::optional<WindowEvent> PollEvent();
     /** @brief Queues a close request in this window's event queue. */
     void RequestClose();
     /** @brief Returns the number of dropped events in the event queue. */
@@ -159,8 +153,6 @@ class WindowEvents
     void OnCursorEnter(int entered);
     /** @brief Queues Refresh when the native window needs redrawing. */
     void OnRefresh();
-    /** @brief Queues CloseRequested. */
-    void OnClose();
     /** @brief Dispatches Moved with the screen logical coordinates of the content area's top-left corner. */
     void OnMove(int x, int y);
     /** @brief Dispatches Resized with the new content-area logical width and height. */
@@ -231,7 +223,7 @@ class WindowEvents
     Renderer& renderer_;
     InputState input_;
     EventQueue events_;
-    std::function<void()> live_resize_callback_;
+    std::shared_ptr<std::function<void()>> live_resize_callback_;
     bool invoking_live_resize_ = false;
     Rect titlebar_region_{};
     std::exception_ptr event_error_;

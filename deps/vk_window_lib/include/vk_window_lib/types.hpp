@@ -1,5 +1,4 @@
 #pragma once
-#include <cstdint>
 #include <stdexcept>
 
 namespace vk_window_lib
@@ -22,20 +21,6 @@ struct Color
 inline constexpr Color MakeColor(float r, float g, float b, float a)
 {
     return {r, g, b, a};
-}
-
-/** @brief Constructs a straight sRGB color from packed 0xRRGGBB and linear opacity. */
-inline constexpr Color MakeColorFromHex(std::uint32_t rgb, float alpha = 1.0f)
-{
-    return MakeColor(static_cast<float>((rgb >> 16) & 0xff) / 255.0f, static_cast<float>((rgb >> 8) & 0xff) / 255.0f,
-                     static_cast<float>(rgb & 0xff) / 255.0f, alpha);
-}
-
-/** @brief Replaces the linear opacity while preserving the straight sRGB channels. */
-inline constexpr Color WithAlpha(Color color, float alpha)
-{
-    color.a = alpha;
-    return color;
 }
 
 /** @brief Floating-point size expressed in logical points. */
@@ -82,16 +67,13 @@ struct Point
     /** @brief Constructs a point at the origin. */
     Point() = default;
     /** @brief Constructs a 2D point from the given x and y. */
-    constexpr Point(float x, float y) : x(x), y(y) {}
+    Point(float x, float y);
     /** @brief Horizontal coordinate. */
     float x = 0.0f;
     /** @brief Vertical coordinate. */
     float y = 0.0f;
     /** @brief Computes the component-wise sum of two 2D vectors. */
-    constexpr Point operator+(Point o) const
-    {
-        return {x + o.x, y + o.y};
-    }
+    Point operator+(Point o) const;
 };
 
 /** @brief Axis-aligned rectangle defined by its top-left corner and size. Negative sizes are preserved on construction. */
@@ -100,47 +82,26 @@ struct Rect
     /** @brief Constructs a zero-sized rectangle at the origin. */
     Rect() = default;
     /** @brief Constructs a rectangle from top-left coordinates and size. */
-    constexpr Rect(float x, float y, float w, float h) : x(x), y(y), w(w), h(h) {}
+    Rect(float x, float y, float w, float h);
 
     /** @brief Determines whether a point falls inside the half-open region.
      * The left and top bounds are included; the right and bottom bounds are excluded. */
-    constexpr bool Contains(float px, float py) const
-    {
-        return px >= x && px < x + w && py >= y && py < y + h;
-    }
+    bool Contains(float px, float py) const;
 
     /** @brief Returns the sum of x and w. */
-    constexpr float GetRight() const
-    {
-        return x + w;
-    }
+    float GetRight() const;
     /** @brief Returns the sum of y and h. */
-    constexpr float GetBottom() const
-    {
-        return y + h;
-    }
+    float GetBottom() const;
     /** @brief Returns the horizontal coordinate midway between the two vertical edges. */
-    constexpr float GetCenterX() const
-    {
-        return x + w * 0.5f;
-    }
+    float GetCenterX() const;
     /** @brief Returns the vertical coordinate midway between the two horizontal edges. */
-    constexpr float GetCenterY() const
-    {
-        return y + h * 0.5f;
-    }
+    float GetCenterY() const;
 
     /** @brief Returns the top-left corner formed by x and y. */
-    constexpr Point GetTopLeft() const
-    {
-        return {x, y};
-    }
+    Point GetTopLeft() const;
 
     /** @brief Constructs a rectangle with its top-left corner at the origin. */
-    static constexpr Rect FromSize(float w, float h)
-    {
-        return {0.0f, 0.0f, w, h};
-    }
+    static Rect FromSize(float w, float h);
     /** @brief Horizontal coordinate. */
     float x = 0.0f;
     /** @brief Vertical coordinate. */

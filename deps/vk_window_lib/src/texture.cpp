@@ -1,3 +1,4 @@
+#include <chrono>
 #include <future>
 #include <optional>
 #include <string>
@@ -6,8 +7,6 @@
 #include <vk_window_lib/texture.hpp>
 
 #include "image.hpp"
-#include "vulkan_runtime.hpp"
-#include "vulkan_state.hpp"
 
 namespace vk_window_lib
 {
@@ -18,13 +17,6 @@ Texture::Texture(GraphicsDevice device, std::shared_ptr<VulkanTexture> resource)
 bool Texture::IsValid() const noexcept
 {
     return resource_ != nullptr;
-}
-
-PixelSize Texture::GetSize() const
-{
-    if (!resource_) return {};
-
-    return resource_->size;
 }
 
 const GraphicsDevice& Texture::GetDevice() const noexcept
@@ -82,13 +74,6 @@ std::optional<Texture> TextureLoadTask::TryTake(const GraphicsDevice& device)
     if (!IsReady()) return std::nullopt;
 
     return Wait(device);
-}
-
-void Texture::Update(PixelRegion region, std::span<const std::uint8_t> rgba8)
-{
-    if (!resource_ || !device_.shared_) throw UsageError("Texture::Update requires a valid texture");
-
-    device_.shared_->UpdateTexture(resource_, region, rgba8);
 }
 
 void Texture::Reset() noexcept

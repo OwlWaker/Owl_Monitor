@@ -8,8 +8,8 @@ this repository so configuring and building never touch the network.
 | Field | Value |
 | --- | --- |
 | Upstream | [OwlWaker/vk_window_lib](https://github.com/OwlWaker/vk_window_lib) |
-| Version | `1.0.1` (zlib license) |
-| Snapshot commit | `35b26541b509646414d30472da0b57c7add54279` (`Release v1.0.1`, 2026-11-29) |
+| Version | `1.0.4` (zlib license) |
+| Upstream base | `Release v1.0.4`; the exact upstream commit for this working snapshot is not recorded |
 | Location | `deps/vk_window_lib/` |
 
 ## What is included
@@ -52,8 +52,8 @@ OwlMonitor 通过 **vk_window_lib** 提供窗口、输入和二维绘制功能�
 | 项目 | 信息 |
 | --- | --- |
 | 上游 | [OwlWaker/vk_window_lib](https://github.com/OwlWaker/vk_window_lib) |
-| 版本 | `1.0.1`（zlib 许可证） |
-| 快照提交 | `35b26541b509646414d30472da0b57c7add54279`（`Release v1.0.1`，2026-11-29） |
+| 版本 | `1.0.4`（zlib 许可证） |
+| 上游基线 | `Release v1.0.4`；当前工作快照未记录对应的上游提交 |
 | 位置 | `deps/vk_window_lib/` |
 
 ### 快照内容

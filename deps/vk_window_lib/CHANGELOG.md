@@ -4,6 +4,27 @@ English | [中文](#中文)
 
 This project's first public release is `1.0.0`. For versioning and compatibility rules, see [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md).
 
+## 1.0.4
+
+- Preserve canvas contents during pixel readback, report device loss from readback, and share pixel-region validation with texture updates and uploads.
+- Check the runtime thread for window event queue operations, keep pending close requests when a callback error is queued, and preserve the lifetime of a running resize callback.
+- Fix window activation and backdrop replacement. Apply the requested blending mode to the Glass fallback and compute the demo title bar from the actual window size.
+- Use the same newline cache check for text queries and drawing. Refresh the demo's glyph cache before drawing and keep decoded image dimensions in sync with EXIF orientation.
+- Fix shader embedding paths and isolate the installed CMake package's loader setting. Document shared-device upload counters and strengthen the existing GPU and soak validation checks.
+
+## 1.0.3
+
+- Consolidate per-window Vulkan state, draw command recording, and canvas readback in the Vulkan context implementation.
+- Group private Vulkan headers and shader sources under `src/vulkan/` and use matching names for implementation and header pairs.
+- Standardize source file names and use the `_macos` suffix for files dedicated to macOS system frameworks.
+
+## 1.0.2
+
+- Add a geometry test covering triangle coverage, scissor clipping, transforms, and pixel-region rounding.
+- Add `tools/check_docs.py` and a CI check that keep public API names and version numbers aligned with both documentation languages.
+- Derive `kVersionString` from the version macros, document `Texture::GetDevice`, and remove the pre-1.0 naming migration table.
+- Remove the drawing methods duplicated between `Window` and the internal renderer, so each drawing operation has one declaration, and move triangle coverage into its own internal header.
+
 ## 1.0.1
 
 - Reuse deduplicated glyph keys from line layouts during cache preparation, queries, and drawing. Width measurements compute only the layout.
@@ -35,6 +56,7 @@ This project's first public release is `1.0.0`. For versioning and compatibility
 ### Release Checklist
 
 - [ ] Confirm that [README](README.md), [Getting Started](docs/GETTING_STARTED.md), [Building and Installing](docs/BUILDING.md), and [API documentation](docs/API.md) match the public headers.
+- [ ] Run `python3 tools/check_docs.py` and confirm the public API and version checks pass.
 - [ ] Confirm that [LICENSE](LICENSE), the license statement in the README, and the license file in the installation package are consistent.
 - [ ] Run CTest in a macOS graphical session, covering the event queue, textures, GPU readback, and soak tests.
 - [ ] Build and run the tests with the loader and validation layer, and confirm there are no validation errors.
@@ -47,6 +69,27 @@ This project's first public release is `1.0.0`. For versioning and compatibility
 [English](#changelog) | 中文
 
 本项目首个公开版本为 `1.0.0`。版本与兼容规则见 [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md)。
+
+### 1.0.4
+
+- 在像素回读时保留画布内容并记录设备丢失，统一回读、纹理更新和上传的像素区域校验。
+- 为窗口事件队列操作检查运行线程，在回调异常待报告时保留关闭请求，并保证正在执行的缩放回调的寿命。
+- 修复窗口激活和背景效果替换。为 Glass 回退应用请求的混合模式，并用实际窗口尺寸计算示例标题栏。
+- 统一文字查询和绘制的换行缓存校验，在示例绘制前准备字形，并让解码后的图片尺寸与 EXIF 方向同步。
+- 修复着色器嵌入路径并隔离已安装 CMake 包的 loader 设置。说明共享设备上传计数的范围，完善现有 GPU 和 soak 用例的验证层检查。
+
+### 1.0.3
+
+- 将每窗口 Vulkan 状态、绘制命令录制和画布回读合并到 Vulkan 上下文的实现文件中。
+- 将 Vulkan 私有头文件和着色器源码归到 `src/vulkan/`，对应的实现与头文件使用相同的基名。
+- 统一源码文件命名，专门对接 macOS 系统框架的文件使用 `_macos` 后缀。
+
+### 1.0.2
+
+- 增加几何测试，覆盖三角形覆盖率、裁剪、变换和像素区域取整。
+- 增加 `tools/check_docs.py` 和 CI 检查，保持公开 API 名称与版本号和两份文档一致。
+- `kVersionString` 改为由版本宏派生，补充 `Texture::GetDevice` 文档，并移除 1.0 之前的命名迁移表。
+- 移除 `Window` 与内部渲染器之间重复的绘制方法，使每种绘制操作只有一处声明，并把三角形覆盖率计算拆到独立的内部头文件。
 
 ### 1.0.1
 
@@ -79,6 +122,7 @@ This project's first public release is `1.0.0`. For versioning and compatibility
 #### 发布检查
 
 - [ ] 确认 [README](README.md)、[从零开始](docs/GETTING_STARTED.md)、[构建与安装](docs/BUILDING.md) 和 [API 文档](docs/API.md) 与公开头文件一致。
+- [ ] 运行 `python3 tools/check_docs.py`，确认公开 API 与版本检查通过。
 - [ ] 确认 [LICENSE](LICENSE)、README 的许可证说明和安装包中的许可证文件一致。
 - [ ] 在 macOS 图形会话运行 CTest，覆盖事件队列、纹理、GPU 回读和 soak。
 - [ ] 使用 loader 和 validation layer 构建并运行测试，确认无 validation error。

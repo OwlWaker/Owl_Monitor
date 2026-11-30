@@ -155,26 +155,30 @@ class View
     {
         const float scale = window.GetDisplayScale();
 
-        if (prepared_scale_ == scale) return;
-
-        // Glyph preparation and metrics are finished before drawing starts, and redone when the display scale changes.
-        for (auto& label : labels_)
+        if (layout_scale_ != scale)
         {
-            label.font_size = label.requested_size;
-
-            if (label.fit)
+            for (auto& label : labels_)
             {
-                const float width = window.GetTextWidth(label.text, label.font_size);
+                label.font_size = label.requested_size;
 
-                if (width > label.bounds.w) label.font_size = std::max(1.0f, std::floor(label.font_size * label.bounds.w / width));
+                if (label.fit)
+                {
+                    const float width = window.GetTextWidth(label.text, label.font_size);
+
+                    if (width > label.bounds.w) label.font_size = std::max(1.0f, std::floor(label.font_size * label.bounds.w / width));
+                }
+
+                const auto metrics = window.GetLineMetrics(label.font_size);
+                label.top = label.bounds.GetCenterY() - (metrics.ascent + metrics.descent) * 0.5f;
             }
-
-            window.CacheText(label.text, label.font_size);
-            const auto metrics = window.GetLineMetrics(label.font_size);
-            label.top = label.bounds.GetCenterY() - (metrics.ascent + metrics.descent) * 0.5f;
+            layout_scale_ = scale;
         }
 
-        prepared_scale_ = scale;
+        // The shared glyph cache can change independently of the layout scale.
+        for (const auto& label : labels_)
+        {
+            window.CacheText(label.text, label.font_size);
+        }
     }
 
     Color GetBackdrop() const
@@ -446,6 +450,6 @@ class View
     std::vector<Label> labels_;
     Rect display_bounds_{};
     Rect recent_results_bounds_{};
-    float prepared_scale_ = 0;
+    float layout_scale_ = 0;
 };
 }

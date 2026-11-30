@@ -14,7 +14,7 @@ Public versions are defined in [`include/vk_window_lib/version.hpp`](../include/
 | `vk_window_lib::kVersion` | Numeric version |
 | `vk_window_lib::kVersionString` | Version string |
 
-Version numbers stay consistent with the CMake package version. See the [changelog](../CHANGELOG.md) for release notes.
+The numeric macros are the single source for the version; `kVersionString` is derived from them. Version numbers stay consistent with the CMake package version. See the [changelog](../CHANGELOG.md) for release notes.
 
 ## Version Change Rules
 
@@ -37,7 +37,7 @@ VK_WINDOW_LIB_DEPRECATED("use NewFunction instead")
 void OldFunction();
 ```
 
-A deprecated interface is kept for at least one minor version, and migration guidance is provided in `CHANGELOG.md` and the API documentation.
+A deprecated interface is kept for at least one minor version, and migration guidance is provided in `CHANGELOG.md` and the API documentation. No public interface is currently deprecated; the first deprecation will add an annotation and a changelog entry.
 
 ## Public Scope
 
@@ -46,7 +46,7 @@ The public API includes:
 - Headers under `include/vk_window_lib/`.
 - The `vk_window_lib::vk_window_lib` target exported through CMake.
 
-Implementation details under `src/` and internal headers such as `vulkan_validation.hpp` and `vulkan_test_hooks.hpp` are not covered by any compatibility promise.
+Files under `src/`, including `src/vulkan/validation.hpp` and `src/vulkan/test_hooks.hpp`, are internal implementation details.
 
 ## Threading and Error Contracts
 
@@ -93,7 +93,7 @@ Before each release, check:
 | `vk_window_lib::kVersion` | 数值版本 |
 | `vk_window_lib::kVersionString` | 版本字符串 |
 
-版本号与 CMake 包版本保持一致。各次发布的变更见[更新日志](../CHANGELOG.md)。
+数值宏是版本号的唯一来源，`kVersionString` 由它们派生。版本号与 CMake 包版本保持一致。各次发布的变更见[更新日志](../CHANGELOG.md)。
 
 ### 版本变更规则
 
@@ -116,7 +116,7 @@ VK_WINDOW_LIB_DEPRECATED("use NewFunction instead")
 void OldFunction();
 ```
 
-弃用接口至少保留一个次版本，并在 `CHANGELOG.md` 和 API 文档中给出迁移方式。
+弃用接口至少保留一个次版本，并在 `CHANGELOG.md` 和 API 文档中给出迁移方式。当前没有公开接口被弃用；首次弃用时会添加标注和更新日志条目。
 
 ### 公开范围
 
@@ -125,7 +125,7 @@ void OldFunction();
 - `include/vk_window_lib/` 下的头文件。
 - 通过 CMake 导出的 `vk_window_lib::vk_window_lib` 目标。
 
-`src/` 下的实现细节、`vulkan_validation.hpp`、`vulkan_test_hooks.hpp` 等内部头文件不构成兼容承诺。
+`src/` 下的文件是内部实现细节，包括 `src/vulkan/validation.hpp` 和 `src/vulkan/test_hooks.hpp`。
 
 ### 线程与错误契约
 

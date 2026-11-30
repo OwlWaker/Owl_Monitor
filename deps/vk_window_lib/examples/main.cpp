@@ -16,6 +16,12 @@ namespace
 using namespace vk_window_lib;
 using namespace calculator;
 
+Rect MakeTitlebarRegion(Size size)
+{
+    constexpr float kTitlebarLeft = 80;
+    return {kTitlebarLeft, 0, size.width - kTitlebarLeft, kTitlebarHeight};
+}
+
 class Demo
 {
   public:
@@ -325,23 +331,22 @@ int main()
     try
     {
         Application application;
-        const WindowOptions options{.width = 1040,
-                                    .height = 678,
-                                    .title = "Sum Studio",
-                                    .size_limits = {.min_width = 610, .min_height = 580},
-                                    .titlebar_region = {80, 0, 960, kTitlebarHeight},
-                                    .backdrop = {.material = BackdropMaterial::Glass},
-                                    .font = {.font_config = {.max_size_caches = 12}}};
-
-        Demo demo({static_cast<float>(options.width), static_cast<float>(options.height)});
-        Window window(options);
+        Window window({.width = 1040,
+                       .height = 678,
+                       .title = "Sum Studio",
+                       .size_limits = {.min_width = 610, .min_height = 580},
+                       .backdrop = {.material = BackdropMaterial::Glass},
+                       .font = {.font_config = {.max_size_caches = 12}}});
+        const Size initial_size = window.GetSize();
+        Demo demo(initial_size);
+        window.SetTitlebarRegion(MakeTitlebarRegion(initial_size));
 
         // AppKit's live resize loop never returns to the main loop; redraw synchronously in the native size callback.
         window.SetLiveResizeCallback([&] {
             const Size size = window.GetSize();
             if (size.width <= 0 || size.height <= 0) return;
 
-            window.SetTitlebarRegion({80, 0, size.width - 80, kTitlebarHeight});
+            window.SetTitlebarRegion(MakeTitlebarRegion(size));
             demo.HandleEvent({.type = WindowEventType::Resized, .size = size});
 
             if (window.IsPresentable()) demo.Draw(window);
@@ -361,7 +366,7 @@ int main()
                     break;
                 }
 
-                if (event.type == WindowEventType::Resized) window.SetTitlebarRegion({80, 0, event.size.width - 80, kTitlebarHeight});
+                if (event.type == WindowEventType::Resized) window.SetTitlebarRegion(MakeTitlebarRegion(event.size));
 
                 demo.HandleEvent(event);
             }

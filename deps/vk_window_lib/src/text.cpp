@@ -4,9 +4,8 @@
 #include <unordered_set>
 #include <utility>
 
-#include "font.hpp"
-
-#include "vulkan_state.hpp"
+#include "text.hpp"
+#include "vulkan/glyph_atlas.hpp"
 
 namespace vk_window_lib
 {
@@ -100,14 +99,17 @@ std::optional<GlyphKey> FontRenderer::FindMissingGlyph(const SizeCache* cache, s
     return std::nullopt;
 }
 
+std::optional<GlyphKey> FontRenderer::FindMissingNewline(const SizeCache* cache, std::string_view text)
+{
+    if (text.find('\n') == std::string_view::npos) return std::nullopt;
+
+    return FindMissingGlyph(cache, {&kNewlineGlyph, 1});
+}
+
 std::optional<GlyphKey> FontRenderer::FindMissingTextGlyph(const SizeCache* cache, std::string_view text, int pixel_size)
 {
-    if (text.find('\n') != std::string_view::npos)
-    {
-        const auto missing = FindMissingGlyph(cache, {&kNewlineGlyph, 1});
+    if (const auto missing = FindMissingNewline(cache, text)) return missing;
 
-        if (missing) return missing;
-    }
     for (std::size_t cursor = 0; cursor < text.size();)
     {
         const auto line = NextTextLine(text, cursor);
@@ -133,6 +135,9 @@ bool FontRenderer::IsFontCached(std::string_view text, int pixel_size)
 std::vector<std::shared_ptr<const TextLayout>> FontRenderer::GetCachedLineLayouts(std::string_view text, int pixel_size)
 {
     const auto* cache = FindSize(pixel_size);
+
+    if (const auto missing = FindMissingNewline(cache, text)) ThrowUncachedGlyph(*missing, pixel_size);
+
     std::vector<std::shared_ptr<const TextLayout>> lines;
     for (std::size_t cursor = 0; cursor < text.size();)
     {
@@ -211,7 +216,7 @@ void FontRenderer::CacheText(std::string_view text, int pixel_size)
 
 void FontRenderer::AppendGlyphs(SizeCache& cache, int pixel_size, std::span<const GlyphKey> keys)
 {
-    std::vector<TextureUpload> uploads;
+    std::vector<GlyphUpload> uploads;
     for (const auto key : keys)
     {
         for (int phase = 0; phase < kFontSubpixelPhases; ++phase)
@@ -222,7 +227,7 @@ void FontRenderer::AppendGlyphs(SizeCache& cache, int pixel_size, std::span<cons
             cache.glyphs.emplace(key.ToPhaseIndex(phase), glyph);
         }
     }
-    backend_.SubmitUploads(uploads);
+    SubmitGlyphUploads(backend_, uploads);
 }
 
 FontRenderer::AtlasPlacement FontRenderer::ReserveAtlasRegion(SizeCache& cache, PixelSize bitmap_size)
@@ -252,7 +257,7 @@ FontRenderer::AtlasPlacement FontRenderer::ReserveAtlasRegion(SizeCache& cache, 
     {
         if (page_index >= static_cast<std::size_t>(config_.max_pages)) throw AtlasCapacityError("Requested glyphs exceed the atlas page budget");
 
-        cache.pages.push_back({backend_.CreateAtlas({atlas_side, atlas_side})});
+        cache.pages.push_back({CreateGlyphAtlas(backend_, {atlas_side, atlas_side})});
     }
 
     auto& page = cache.pages[page_index];
@@ -267,7 +272,7 @@ static bool GlyphHasAlpha(unsigned char alpha)
     return alpha != 0;
 }
 
-FontRenderer::Glyph FontRenderer::PrepareGlyph(SizeCache& cache, int pixel_size, GlyphKey key, int phase, std::vector<TextureUpload>& uploads)
+FontRenderer::Glyph FontRenderer::PrepareGlyph(SizeCache& cache, int pixel_size, GlyphKey key, int phase, std::vector<GlyphUpload>& uploads)
 {
     const float shift = static_cast<float>(phase) / kFontSubpixelPhases;
     auto bitmap = source_.Rasterize(key, pixel_size, shift);

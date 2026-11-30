@@ -9,7 +9,6 @@
 #include <CoreGraphics/CoreGraphics.h>
 #include <ImageIO/ImageIO.h>
 
-#include "cf_handle.hpp"
 #include "image.hpp"
 
 namespace vk_window_lib
@@ -41,7 +40,7 @@ static void Unpremultiply(std::uint8_t* pixels, std::size_t count)
     }
 }
 
-static void ApplyOrientation(std::vector<std::uint8_t>& pixels, std::size_t width, std::size_t height, int orientation)
+static void ApplyOrientation(std::vector<std::uint8_t>& pixels, std::size_t& width, std::size_t& height, int orientation)
 {
     if (orientation < 2 || orientation > 8) return;
 
@@ -98,41 +97,8 @@ static void ApplyOrientation(std::vector<std::uint8_t>& pixels, std::size_t widt
         }
     }
     pixels = std::move(rotated);
-}
-
-static std::vector<std::uint8_t> CopyImagePixels(CGImageRef image, std::size_t width, std::size_t height)
-{
-    if (width == 0 || height == 0 || width > static_cast<std::size_t>(INT_MAX) || height > static_cast<std::size_t>(INT_MAX) ||
-        width > static_cast<std::size_t>(INT_MAX) / 4 / height)
-    {
-        throw Error("Image dimensions are not supported");
-    }
-
-    std::vector<std::uint8_t> pixels(width * height * 4);
-    const std::unique_ptr<CGColorSpace, decltype(&CGColorSpaceRelease)> color_space(CGColorSpaceCreateWithName(kCGColorSpaceSRGB),
-                                                                                  CGColorSpaceRelease);
-
-    if (!color_space) throw Error("Cannot create the image color space");
-
-    const CGBitmapInfo bitmap_info = static_cast<CGBitmapInfo>(static_cast<std::uint32_t>(kCGImageAlphaPremultipliedLast) |
-                                                               static_cast<std::uint32_t>(kCGBitmapByteOrder32Big));
-    std::unique_ptr<CGContext, decltype(&CGContextRelease)> context(
-        CGBitmapContextCreate(pixels.data(), width, height, 8, width * 4, color_space.get(), bitmap_info), CGContextRelease);
-
-    if (!context) throw Error("Cannot allocate the image bitmap");
-
-    CGContextSetBlendMode(context.get(), kCGBlendModeCopy);
-    CGContextDrawImage(context.get(), CGRectMake(0, 0, static_cast<CGFloat>(width), static_cast<CGFloat>(height)), image);
-    context.reset();
-    Unpremultiply(pixels.data(), pixels.size());
-    return pixels;
-}
-
-std::vector<std::uint8_t> DecodeNativeImage(CGImageRef image, PixelSize size)
-{
-    if (!image || size.width <= 0 || size.height <= 0) throw UsageError("A Core Graphics image and positive pixel dimensions are required");
-
-    return CopyImagePixels(image, static_cast<std::size_t>(size.width), static_cast<std::size_t>(size.height));
+    width = destination_width;
+    height = destination_height;
 }
 
 DecodedImage LoadImageFile(std::string_view path)
@@ -141,34 +107,56 @@ DecodedImage LoadImageFile(std::string_view path)
 
     @autoreleasepool
     {
-        CFHandle<__CFURL> url(CFURLCreateFromFileSystemRepresentation(kCFAllocatorDefault, reinterpret_cast<const UInt8*>(path.data()),
-                                                                      static_cast<CFIndex>(path.size()), false));
+        CFURLRef url = CFURLCreateFromFileSystemRepresentation(kCFAllocatorDefault, reinterpret_cast<const UInt8*>(path.data()),
+                                                               static_cast<CFIndex>(path.size()), false);
 
         if (!url) throw Error("Cannot create an image URL");
 
-        const std::unique_ptr<CGImageSource, decltype(&CFRelease)> source(CGImageSourceCreateWithURL(url.get(), nullptr), CFRelease);
+        CGImageSourceRef source = CGImageSourceCreateWithURL(url, nullptr);
+        CFRelease(url);
 
         if (!source) throw Error("Cannot open the image file: " + std::string(path));
 
-        const std::unique_ptr<CGImage, decltype(&CGImageRelease)> image(CGImageSourceCreateImageAtIndex(source.get(), 0, nullptr), CGImageRelease);
+        std::unique_ptr<CGImage, decltype(&CGImageRelease)> image(CGImageSourceCreateImageAtIndex(source, 0, nullptr), CGImageRelease);
+        int orientation = 1;
+        CFDictionaryRef properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nullptr);
+
+        if (properties)
+        {
+            CFNumberRef number = static_cast<CFNumberRef>(CFDictionaryGetValue(properties, kCGImagePropertyOrientation));
+
+            if (number) CFNumberGetValue(number, kCFNumberIntType, &orientation);
+
+            CFRelease(properties);
+        }
+        CFRelease(source);
 
         if (!image) throw Error("Cannot decode the image file: " + std::string(path));
 
-        int orientation = 1;
-        const CFHandle<__CFDictionary> properties(CGImageSourceCopyPropertiesAtIndex(source.get(), 0, nullptr));
-        if (properties)
-        {
-            CFNumberRef number = static_cast<CFNumberRef>(CFDictionaryGetValue(properties.get(), kCGImagePropertyOrientation));
-
-            if (number) CFNumberGetValue(number, kCFNumberIntType, &orientation);
-        }
-
         std::size_t width = CGImageGetWidth(image.get());
         std::size_t height = CGImageGetHeight(image.get());
-        auto pixels = CopyImagePixels(image.get(), width, height);
-        ApplyOrientation(pixels, width, height, orientation);
 
-        if (orientation >= 5 && orientation <= 8) std::swap(width, height);
+        if (width == 0 || height == 0 || width > static_cast<std::size_t>(INT_MAX) || height > static_cast<std::size_t>(INT_MAX) ||
+            width > static_cast<std::size_t>(INT_MAX) / 4 / height)
+        {
+            throw Error("Image dimensions are not supported");
+        }
+
+        std::vector<std::uint8_t> pixels(width * height * 4);
+        CGColorSpaceRef color_space = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+        const CGBitmapInfo bitmap_info = static_cast<CGBitmapInfo>(static_cast<std::uint32_t>(kCGImageAlphaPremultipliedLast) |
+                                                                   static_cast<std::uint32_t>(kCGBitmapByteOrder32Big));
+        CGContextRef context = CGBitmapContextCreate(pixels.data(), width, height, 8, width * 4, color_space, bitmap_info);
+        CGColorSpaceRelease(color_space);
+
+        if (!context) throw Error("Cannot allocate the image bitmap");
+
+        CGContextSetBlendMode(context, kCGBlendModeCopy);
+        CGContextDrawImage(context, CGRectMake(0, 0, static_cast<CGFloat>(width), static_cast<CGFloat>(height)), image.get());
+        CGContextRelease(context);
+        image.reset();
+        Unpremultiply(pixels.data(), pixels.size());
+        ApplyOrientation(pixels, width, height, orientation);
 
         return {PixelSize{static_cast<int>(width), static_cast<int>(height)}, std::move(pixels)};
     }

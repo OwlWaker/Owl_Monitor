@@ -232,11 +232,7 @@ void* CreateWindowBackdrop(void* native_window, const WindowBackdropOptions& opt
             NSVisualEffectView* effect = [[NSVisualEffectView alloc] initWithFrame:content.frame];
             effect.material = ToNativeMaterial(material);
 
-            NSVisualEffectBlendingMode blending_mode = NSVisualEffectBlendingModeBehindWindow;
-
-            if (!glass_fallback) blending_mode = ToNativeBlending(options.blending);
-
-            effect.blendingMode = blending_mode;
+            effect.blendingMode = ToNativeBlending(options.blending);
             effect.state = ToNativeState(options.state);
             effect.emphasized = options.emphasized;
             effect.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;

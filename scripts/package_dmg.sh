@@ -6,6 +6,7 @@ BIN="$ROOT/target/owl_monitor"
 APP_NAME="OwlMonitor"
 APP="$ROOT/dist/$APP_NAME.app"
 DMG="$ROOT/dist/$APP_NAME.dmg"
+ZIP="$ROOT/dist/$APP_NAME.zip"
 
 MIN_MACOS="26.2"
 
@@ -100,6 +101,14 @@ xattr -d "com.apple.fileprovider.fpfs#P" "$APP" 2>/dev/null || true
 
 echo "==> 清除 quarantine 属性"
 xattr -d com.apple.quarantine "$APP" 2>/dev/null || true
+
+if [ -f "$ZIP" ]; then
+    echo "==> 更新 $ZIP"
+    ZIP_TEMP="$ZIP.tmp"
+    rm -f "$ZIP_TEMP"
+    (cd "$ROOT/dist" && ditto -c -k --sequesterRsrc --keepParent "$APP_NAME.app" "$APP_NAME.zip.tmp")
+    mv "$ZIP_TEMP" "$ZIP"
+fi
 
 if [ -n "$APP_ONLY" ]; then
     echo "完成（已跳过 DMG）：$APP"

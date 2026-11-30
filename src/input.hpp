@@ -9,10 +9,12 @@ namespace input
 
 struct KeyEvents
 {
+    // Text and key counts accumulate until the next input poll.
     std::string typed;
     int backspace = 0;
     int del = 0;
-    int left = 0, right = 0;
+    int left = 0;
+    int right = 0;
     bool home = false;
     bool end = false;
     bool escape = false;
@@ -20,7 +22,7 @@ struct KeyEvents
 
     bool Any() const
     {
-        return !typed.empty() || backspace || del || left || right || home || end || escape || enter;
+        return !typed.empty() || backspace != 0 || del != 0 || left != 0 || right != 0 || home || end || escape || enter;
     }
 };
 
@@ -33,6 +35,7 @@ class InputState
     {
         return scroll_accum_;
     }
+
     const KeyEvents& Keys() const
     {
         return keys_;

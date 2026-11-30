@@ -92,7 +92,7 @@ With the default Unix Makefiles generator, the resulting static library is at `o
 | Option | Default | Effect |
 | --- | --- | --- |
 | `VK_WINDOW_LIB_BUILD_DESKTOP_DEMO` | `OFF` | Builds the `examples/main.cpp` desktop demo; requires the Vulkan toolchain. |
-| `VK_WINDOW_LIB_BUILD_TESTS` | `OFF` | Builds the CTest executables for the event queue, texture handles, GPU readback, and soak tests. |
+| `VK_WINDOW_LIB_BUILD_TESTS` | `OFF` | Builds the CTest executables for the event queue, texture handles, geometry, GPU readback, and soak tests. |
 | `VK_WINDOW_LIB_USE_VULKAN_LOADER` | `OFF` | Links against the Vulkan loader instead of MoltenVK directly; validation builds require this. |
 | `VK_WINDOW_LIB_WERROR` | `ON` | Treats project warnings as errors. When using an unverified new compiler, it can be temporarily set to `OFF` to investigate warnings. |
 
@@ -134,6 +134,7 @@ ctest --test-dir out/macos --output-on-failure
 | --- | --- |
 | `event_queue` | Ordering, event coalescing, the capacity limit, and dropping the oldest events |
 | `texture` | Empty handles, default device state, and one-shot load tasks |
+| `geometry` | Triangle coverage area, scissor clipping, transforms, and pixel-region rounding |
 | `gpu` | Pixel readback, texture sampling, mipmaps, tint, region updates, shared device reuse, and device-loss recovery |
 | `soak` | Long-running event queue operations and window/texture/mip/update loops |
 
@@ -180,6 +181,12 @@ python3 -m venv out/tools-venv
 out/tools-venv/bin/pip install clang-format==21.1.8
 files=$(git ls-files '*.cpp' '*.hpp' '*.mm' | grep -v '^deps/')
 out/tools-venv/bin/clang-format --dry-run --Werror $files
+```
+
+The public API names and version numbers are checked against the bilingual documentation:
+
+```sh
+python3 tools/check_docs.py
 ```
 
 ## Installation and Integration
@@ -248,20 +255,32 @@ Relative paths for runtime resources such as images are resolved against the pro
 
 ## Repository Layout
 
+File names under `src/` use lowercase words separated by underscores. The main implementation and its private header share a base name, such as `text.cpp` and `text.hpp`. Add a suffix for a separate responsibility, as in `window_events.cpp`. Files dedicated to integrating with a macOS system framework end in `_macos` before the extension.
+
 | Path | Contents |
 | --- | --- |
 | `include/vk_window_lib/` | Public C++ headers installed for consumers. |
-| `src/core.cpp` | Draw commands, coordinate validation, and input snapshots. |
-| `src/graphics_device.cpp` | Explicit shared device handles, texture creation, and asynchronous image loading. |
+| `src/draw_list.cpp` | Drawing command storage and recording. |
+| `src/geometry.cpp` | Geometry, coordinate conversion, and transforms. |
+| `src/input.cpp` | Pending input and published snapshots. |
+| `src/graphics_device.cpp` | Shared device handles and synchronous and asynchronous image loading. |
 | `src/event_queue.cpp` | Per-window event queues and consecutive notification coalescing. |
-| `src/renderer.cpp` | Frame recording, primitives and text, transforms, and clipping. |
-| `src/text.cpp` | Text layout, glyph atlas, UTF-8 decoding, and cache budget. |
-| `src/texture.cpp` | Public Texture handles, asynchronous decode tasks, and GPU texture resource lifetime. |
-| `src/font_source_macos.cpp` | CoreText/CoreGraphics font loading, layout, and glyph bitmaps. |
-| `src/image_source_macos.mm` | ImageIO image decoding, EXIF orientation, and RGBA8 straight alpha conversion. |
+| `src/renderer.cpp` | Window drawing entry points, frame recording, primitives and text, transforms, and clipping. |
+| `src/text.cpp`, `src/text.hpp` | Text layout, glyph atlas, UTF-8 decoding, and cache budget. |
+| `src/text_macos.cpp` | CoreText/CoreGraphics font loading, layout, and glyph bitmaps. |
+| `src/texture.cpp` | Public Texture handles and asynchronous decode tasks. |
+| `src/image.hpp`, `src/image_macos.mm` | ImageIO image decoding, EXIF orientation, and RGBA8 straight alpha conversion. |
 | `src/triangle.cpp` | The pixel coverage grid for triangles. |
-| `src/vulkan_context.hpp`, `src/vulkan/` | The window's Vulkan backend: the instance, device, sampler, pipelines, atlas, and upload context shared by multiple windows, plus per-window swapchains and frames. |
-| `src/platform.mm` | AppKit exit requests, initial window style, and the Metal layer; declared in `src/platform.hpp`. |
+| `src/vulkan/` | Vulkan backend sources and private headers. Include headers with paths such as `"vulkan/context.hpp"`. |
+| `src/vulkan/context.cpp` | Per-window Vulkan context setup, frame lifecycle coordination, draw command recording, and canvas pixel readback. |
+| `src/vulkan/device.cpp` | Vulkan instance, device selection, queues, sampler descriptors, and diagnostics. |
+| `src/vulkan/swapchain.cpp` | Window surface, swapchain, canvas, image acquisition, and presentation. |
+| `src/vulkan/frame.cpp` | Frame recording phases, frame slots, synchronization, and geometry batching. |
+| `src/vulkan/resources.cpp` | GPU buffers, images, textures, shared fonts, and glyph atlases. |
+| `src/vulkan/upload.cpp` | Upload command recording, submission, and staging buffers. |
+| `src/vulkan/pipelines.cpp` | Vulkan pipeline and render pass setup with embedded shaders. |
+| `src/vulkan/shaders/` | GLSL source files compiled to SPIR-V during the build. |
+| `src/platform.hpp`, `src/platform_macos.mm` | AppKit exit requests, initial window style, and the Metal layer. |
 | `src/window.cpp` | Window interface, native window lifetime, size limits, and drawing scale synchronization. |
 | `src/window_events.cpp` | Native event collection, per-window event queues, input snapshots, and deferred errors. |
 | `src/application.cpp` | Runtime, Application, and the native event loop. |
@@ -271,6 +290,7 @@ Relative paths for runtime resources such as images are resolved against the pro
 | `docs/BUILDING.md` | Dependencies, build options, tests, validation, formatting, and installation integration. |
 | `docs/COMPATIBILITY.md` | Versions, compatibility, deprecation, and threading contracts. |
 | `CHANGELOG.md` | Changes and migration notes for each version. |
+| `tools/check_docs.py` | Checks public API names and version numbers against the bilingual documentation. |
 | `deps/` | Third-party dependencies bundled with the source; see [deps/README.md](../deps/README.md) for details. |
 
 ---
@@ -369,7 +389,7 @@ cmake --build out/build
 | 选项 | 默认值 | 作用 |
 | --- | --- | --- |
 | `VK_WINDOW_LIB_BUILD_DESKTOP_DEMO` | `OFF` | 构建 `examples/main.cpp` 桌面示例；需要 Vulkan 工具链。 |
-| `VK_WINDOW_LIB_BUILD_TESTS` | `OFF` | 构建事件队列、纹理句柄、GPU 回读和 soak 的 CTest 可执行文件。 |
+| `VK_WINDOW_LIB_BUILD_TESTS` | `OFF` | 构建事件队列、纹理句柄、几何、GPU 回读和 soak 的 CTest 可执行文件。 |
 | `VK_WINDOW_LIB_USE_VULKAN_LOADER` | `OFF` | 链接 Vulkan loader 而不是直接链接 MoltenVK；validation 构建需要此项。 |
 | `VK_WINDOW_LIB_WERROR` | `ON` | 将项目警告视为错误。使用尚未验证的新编译器时，可临时设为 `OFF` 排查警告。 |
 
@@ -411,6 +431,7 @@ ctest --test-dir out/macos --output-on-failure
 | --- | --- |
 | `event_queue` | 顺序、事件合并、容量上限和最旧事件丢弃 |
 | `texture` | 空句柄、默认设备状态和一次性加载任务 |
+| `geometry` | 三角形覆盖面积、裁剪、变换和像素区域取整 |
 | `gpu` | 像素回读、纹理采样、mipmap、色调、区域更新、共享设备复用、设备丢失恢复 |
 | `soak` | 事件队列长期操作、窗口/纹理/mip/更新循环 |
 
@@ -457,6 +478,12 @@ python3 -m venv out/tools-venv
 out/tools-venv/bin/pip install clang-format==21.1.8
 files=$(git ls-files '*.cpp' '*.hpp' '*.mm' | grep -v '^deps/')
 out/tools-venv/bin/clang-format --dry-run --Werror $files
+```
+
+公开 API 名称和版本号会与双语文档做一致性检查：
+
+```sh
+python3 tools/check_docs.py
 ```
 
 ### 安装与接入
@@ -525,20 +552,32 @@ cmake -S . -B build \
 
 ### 仓库结构
 
+`src/` 下的文件名使用小写单词，单词之间用下划线分隔。主要实现及其私有头文件使用同一个基名，例如 `text.cpp` 和 `text.hpp`。按职责拆出的文件加上职责后缀，例如 `window_events.cpp`。专门对接 macOS 系统框架的实现文件在扩展名前加 `_macos`。
+
 | 路径 | 内容 |
 | --- | --- |
 | `include/vk_window_lib/` | 安装给使用方的公开 C++ 头文件。 |
-| `src/core.cpp` | 绘制命令、坐标校验和输入快照。 |
-| `src/graphics_device.cpp` | 显式共享设备句柄、纹理创建与异步图片加载。 |
+| `src/draw_list.cpp` | 绘制命令的存储和记录。 |
+| `src/geometry.cpp` | 几何运算、坐标转换和变换。 |
+| `src/input.cpp` | 待处理输入和已发布的快照。 |
+| `src/graphics_device.cpp` | 共享设备句柄以及同步和异步图片加载。 |
 | `src/event_queue.cpp` | 每窗口事件队列与连续通知合并。 |
-| `src/renderer.cpp` | 帧录制、图元和文字、变换与裁剪。 |
-| `src/text.cpp` | 文字排版、字形图集、UTF-8 解码与缓存预算。 |
-| `src/texture.cpp` | 公开 Texture 句柄、异步解码任务与 GPU 纹理资源寿命。 |
-| `src/font_source_macos.cpp` | CoreText/CoreGraphics 字体加载、排版与字形位图。 |
-| `src/image_source_macos.mm` | ImageIO 图片解码、EXIF 方向与 RGBA8 直通 alpha 转换。 |
+| `src/renderer.cpp` | Window 绘图入口、帧录制、图元和文字、变换与裁剪。 |
+| `src/text.cpp`、`src/text.hpp` | 文字排版、字形图集、UTF-8 解码与缓存预算。 |
+| `src/text_macos.cpp` | CoreText/CoreGraphics 字体加载、排版与字形位图。 |
+| `src/texture.cpp` | 公开 Texture 句柄和异步解码任务。 |
+| `src/image.hpp`、`src/image_macos.mm` | ImageIO 图片解码、EXIF 方向与 RGBA8 直通 alpha 转换。 |
 | `src/triangle.cpp` | 三角形的像素覆盖率网格。 |
-| `src/vulkan_context.hpp`、`src/vulkan/` | 窗口的 Vulkan 后端：多窗口共享的实例、设备、采样器、管线、图集与上传上下文，以及每窗口的交换链和帧。 |
-| `src/platform.mm` | AppKit 退出请求、初始窗口样式与 Metal 图层；声明在 `src/platform.hpp`。 |
+| `src/vulkan/` | Vulkan 后端源码和私有头文件。使用 `"vulkan/context.hpp"` 这类路径引用头文件。 |
+| `src/vulkan/context.cpp` | 每窗口 Vulkan 上下文的初始化、帧生命周期协调、绘制命令录制和画布像素回读。 |
+| `src/vulkan/device.cpp` | Vulkan 实例、设备选择、队列、采样器描述符和诊断。 |
+| `src/vulkan/swapchain.cpp` | 窗口表面、交换链、画布、图像获取和呈现。 |
+| `src/vulkan/frame.cpp` | 帧录制阶段、帧槽、同步和几何批处理。 |
+| `src/vulkan/resources.cpp` | GPU 缓冲区、图像、纹理、共享字体和字形图集。 |
+| `src/vulkan/upload.cpp` | 上传命令的录制、提交和暂存缓冲区。 |
+| `src/vulkan/pipelines.cpp` | 使用嵌入着色器创建 Vulkan 管线和渲染通道。 |
+| `src/vulkan/shaders/` | 构建时编译成 SPIR-V 的 GLSL 源文件。 |
+| `src/platform.hpp`、`src/platform_macos.mm` | AppKit 退出请求、初始窗口样式与 Metal 图层。 |
 | `src/window.cpp` | Window 接口、原生窗口生命周期、尺寸限制和绘制倍率同步。 |
 | `src/window_events.cpp` | 原生事件收集、每窗口事件队列、输入快照和延迟错误。 |
 | `src/application.cpp` | Runtime、Application 与原生事件循环。 |
@@ -548,4 +587,5 @@ cmake -S . -B build \
 | `docs/BUILDING.md` | 依赖、构建选项、测试、validation、格式化和安装接入。 |
 | `docs/COMPATIBILITY.md` | 版本、兼容、弃用和线程契约。 |
 | `CHANGELOG.md` | 各版本变更和迁移说明。 |
+| `tools/check_docs.py` | 检查公开 API 名称和版本号与双语文档是否一致。 |
 | `deps/` | 随源码提供的第三方依赖；详情见 [deps/README.md](../deps/README.md)。 |

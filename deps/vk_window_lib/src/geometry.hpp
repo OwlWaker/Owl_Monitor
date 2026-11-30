@@ -79,6 +79,9 @@ float ToTransformFloat(double value);
 /** @brief Clips a physical rectangle to the target, then rounds each edge to integer pixels. */
 PixelRegion ToClippedPixelRegion(FramebufferRect rect, PixelSize target);
 
+/** @brief Checks whether a non-empty pixel region lies entirely inside the target. */
+bool PixelRegionFits(PixelRegion region, PixelSize target) noexcept;
+
 /** @brief Converts pointer coordinates using the per-axis ratio between the framebuffer and content area sizes. */
 FramebufferPoint ToFramebufferCursor(LogicalPoint point, Size logical_size, PixelSize pixel_size);
 

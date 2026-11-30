@@ -1,92 +1,15 @@
 #include <algorithm>
-#include <cmath>
+#include <cstddef>
+#include <cstdint>
 #include <cstring>
-#include <limits>
+#include <memory>
+#include <utility>
 
-#include "vulkan_state.hpp"
+#include "vulkan/device.hpp"
+#include "vulkan/frame.hpp"
 
 namespace vk_window_lib
 {
-bool CommandCleanup::HasFailed() const noexcept
-{
-    return end_result != VK_SUCCESS || reset_result != VK_SUCCESS;
-}
-
-std::string CommandCleanup::Describe(std::string_view owner) const
-{
-    std::string detail(owner);
-    detail += " cancellation failed";
-    if (end_result != VK_SUCCESS)
-    {
-        detail +=
-            "; vkEndCommandBuffer: " + std::string(VkResultName(end_result)) + " (VkResult " + std::to_string(static_cast<int32_t>(end_result)) + ")";
-    }
-    if (reset_result != VK_SUCCESS)
-    {
-        detail += "; vkResetCommandBuffer: " + std::string(VkResultName(reset_result)) + " (VkResult " +
-                  std::to_string(static_cast<int32_t>(reset_result)) + ")";
-    }
-    return detail;
-}
-
-void CommandCleanup::RequireUsable(std::string_view owner) const
-{
-    if (!HasFailed()) return;
-
-    auto result = reset_result;
-
-    if (end_result != VK_SUCCESS) result = end_result;
-
-    if (end_result == VK_ERROR_DEVICE_LOST || reset_result == VK_ERROR_DEVICE_LOST) result = VK_ERROR_DEVICE_LOST;
-
-    throw VulkanError(Describe(owner), static_cast<int32_t>(result));
-}
-
-[[noreturn]] void CommandCleanup::Rethrow(std::string_view owner) const
-{
-    const auto original = std::current_exception();
-
-    if (!HasFailed()) std::rethrow_exception(original);
-
-    // Store the cleanup results first, then build diagnostics on paths that may throw, so a formatting failure cannot hide the primary error.
-    std::string detail;
-    try
-    {
-        detail = Describe(owner);
-    }
-    catch (...)
-    {
-        std::rethrow_exception(original);
-    }
-    try
-    {
-        try
-        {
-            std::rethrow_exception(original);
-        }
-        catch (const VulkanError& error)
-        {
-            std::throw_with_nested(VulkanError(std::string(error.what()) + "; " + detail, error.GetResult()));
-        }
-        catch (const FontUsageError& error)
-        {
-            std::throw_with_nested(FontUsageError(std::string(error.what()) + "; " + detail));
-        }
-        catch (const UsageError& error)
-        {
-            std::throw_with_nested(UsageError(std::string(error.what()) + "; " + detail));
-        }
-        catch (const Error& error)
-        {
-            std::throw_with_nested(Error(std::string(error.what()) + "; " + detail));
-        }
-    }
-    catch (const std::bad_alloc&)
-    {
-        std::rethrow_exception(original);
-    }
-}
-
 VkCommandPool FrameScheduler::GetCommandPool() const noexcept
 {
     return command_pool_.Get();
@@ -110,11 +33,6 @@ FrameStats FrameScheduler::GetStats() const noexcept
 void FrameScheduler::RecordPresentationCopy(uint64_t pixels) noexcept
 {
     presentation_copy_pixels_ += pixels;
-}
-
-void FrameScheduler::SetResolution(Vec2 value) noexcept
-{
-    resolution_ = value;
 }
 
 Vec2 FrameScheduler::GetResolution() const noexcept
@@ -160,7 +78,7 @@ void FrameScheduler::RetainTexture(const std::shared_ptr<VulkanTexture>& resourc
 
 bool FrameScheduler::IsActive() const noexcept
 {
-    return frame_active_;
+    return phase_ == Phase::InRenderPass || phase_ == Phase::AfterRenderPass || phase_ == Phase::RecordingEnded;
 }
 
 uint32_t FrameScheduler::GetCurrentSlot() const noexcept
@@ -246,23 +164,24 @@ void FrameScheduler::BeginRecording()
     begin.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
     begin.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
     Check(vkBeginCommandBuffer(cmd, &begin), "Cannot begin the command buffer");
-    command_recording_ = true;
+    phase_ = Phase::BeforeRenderPass;
 }
 
-void FrameScheduler::BeginPass(const VkRenderPassBeginInfo& pass, VkExtent2D extent)
+void FrameScheduler::BeginPass(const VkRenderPassBeginInfo& pass, PixelSize size)
 {
     const VkCommandBuffer command_buffer = GetRecordingSlot().command_buffer;
     vkCmdBeginRenderPass(command_buffer, &pass, VK_SUBPASS_CONTENTS_INLINE);
 
     VkViewport viewport{};
-    viewport.width = static_cast<float>(extent.width);
-    viewport.height = static_cast<float>(extent.height);
+    viewport.width = static_cast<float>(size.width);
+    viewport.height = static_cast<float>(size.height);
     viewport.maxDepth = 1.0f;
     vkCmdSetViewport(command_buffer, 0, 1, &viewport);
 
+    resolution_ = {viewport.width, viewport.height};
     geometry_.Reset(pass.renderArea);
     vertex_cursor_ = 0;
-    frame_active_ = render_pass_active_ = true;
+    phase_ = Phase::InRenderPass;
     GetRecordingSlot().needs_sync_rebuild = false;
 }
 
@@ -287,13 +206,13 @@ FrameScheduler::VertexSlice FrameScheduler::AllocateVertices(const DeviceResourc
 void FrameScheduler::EndPass()
 {
     vkCmdEndRenderPass(GetRecordingSlot().command_buffer);
-    render_pass_active_ = false;
+    phase_ = Phase::AfterRenderPass;
 }
 
 VkResult FrameScheduler::EndRecording()
 {
     const auto result = vkEndCommandBuffer(GetRecordingSlot().command_buffer);
-    command_recording_ = false;
+    phase_ = Phase::RecordingEnded;
 
     if (result != VK_SUCCESS) GetRecordingSlot().needs_sync_rebuild = true;
 
@@ -332,19 +251,20 @@ const CommandCleanup& FrameScheduler::GetCleanup() const noexcept
 
 bool FrameScheduler::AbortRecording(DeviceResources& device) noexcept
 {
-    if (!frame_active_ && !command_recording_) return false;
+    if (phase_ == Phase::Idle) return false;
 
-    if (render_pass_active_ && !device.IsUnusable()) EndPass();
-
-    if (command_recording_ && !device.IsUnusable())
+    if (!device.IsUnusable())
     {
-        cleanup_.end_result = EndRecording();
-        device.ObserveResult(cleanup_.end_result);
+        if (phase_ == Phase::InRenderPass) EndPass();
+
+        if (phase_ == Phase::BeforeRenderPass || phase_ == Phase::AfterRenderPass)
+        {
+            cleanup_.end_result = EndRecording();
+            device.ObserveResult(cleanup_.end_result);
+        }
     }
-    render_pass_active_ = false;
-    command_recording_ = false;
     geometry_.Discard();
-    frame_active_ = false;
+    phase_ = Phase::Idle;
     GetRecordingSlot().needs_sync_rebuild = true;
     return true;
 }
@@ -386,7 +306,7 @@ void FrameScheduler::WaitAndRecycle(VkDevice device)
 
 void FrameScheduler::CompleteSubmission() noexcept
 {
-    frame_active_ = false;
+    phase_ = Phase::Idle;
     recording_slot_ = (recording_slot_ + 1) % kFramesInFlight;
 }
 
@@ -488,384 +408,4 @@ uint64_t GeometryBatch::QueueGeometry(VkCommandBuffer cmd, VkPipeline pipeline, 
     std::memcpy(pending.push.data(), push, push_size);
     return draws;
 }
-
-static Vec4 ToVulkanColor(LinearColor color)
-{
-    return {color.r, color.g, color.b, color.a};
-}
-
-static Vec4 ToVulkanRadii(CornerRadii radii)
-{
-    // Converts the public clockwise order into the quadrant order expected by the shader.
-    return {radii.bottom_right, radii.top_right, radii.bottom_left, radii.top_left};
-}
-
-static void DrawGeometry(VulkanContextState& s, VkPipeline pipeline, VkPipelineLayout layout, VkDescriptorSet descriptor, const void* vertices,
-                         std::size_t vertex_bytes, int vertex_count, const void* push, uint32_t push_size)
-{
-    s.RequireUsable();
-
-    if (!s.frames.IsActive()) throw UsageError("Drawing requires an active frame");
-
-    if (vertex_count <= 0 || !vertices) return;
-
-    const auto allocation = s.frames.AllocateVertices(*s.device_resources, vertices, vertex_bytes);
-
-    s.frames.QueueGeometry(pipeline, layout, descriptor, allocation.buffer, allocation.offset, vertex_bytes, static_cast<uint32_t>(vertex_count),
-                           push, push_size);
-}
-
-static void DrawShapeGeometry(VulkanContextState& s, const ShapeVertex* vertices, std::size_t vertex_bytes, int vertex_count,
-                              const ShapeUniform& uniform)
-{
-    const PipelineSet pipelines = s.pipelines->GetPipelines();
-    DrawGeometry(s, pipelines.shape_pipeline, pipelines.shape_layout, VK_NULL_HANDLE, vertices, vertex_bytes, vertex_count, &uniform,
-                 sizeof(uniform));
-}
-
-static VkRect2D ToVulkanRect(PixelRegion region)
-{
-    return {{region.x, region.y}, {static_cast<uint32_t>(region.width), static_cast<uint32_t>(region.height)}};
-}
-
-static ShapeVertex MakeShapeVertex(const Transform2D& transform, Point local)
-{
-    const auto screen = transform.ToTransformed(local);
-    return {local.x, local.y, screen.x, screen.y};
-}
-
-static void FillShapeVertices(ShapeVertex (&vertices)[6], const Transform2D& transform, Rect coverage)
-{
-    const auto corners = GetRectCorners(coverage);
-    vertices[0] = MakeShapeVertex(transform, corners[0]);
-    vertices[1] = MakeShapeVertex(transform, corners[1]);
-    vertices[2] = MakeShapeVertex(transform, corners[2]);
-    vertices[3] = vertices[0];
-    vertices[4] = vertices[2];
-    vertices[5] = MakeShapeVertex(transform, corners[3]);
-}
-
-static void DrawRectCommand(VulkanContextState& s, const DrawCommand& command)
-{
-    const Rect rect = command.rect;
-
-    if (rect.w <= 0.0f || rect.h <= 0.0f) return;
-
-    ShapeUniform uniform{};
-    uniform.resolution = s.frames.GetResolution();
-    uniform.rect_pos = {rect.x, rect.y};
-    uniform.rect_size = {rect.w, rect.h};
-    uniform.radius = ToVulkanRadii(command.radii);
-    uniform.color = ToVulkanColor(command.color);
-    uniform.border_color = ToVulkanColor(command.border);
-    uniform.border_width = command.border_width;
-    uniform.mode = ShapeMode::Rect;
-
-    ShapeVertex vertices[6];
-    FillShapeVertices(vertices, command.transform, command.coverage_bounds);
-    DrawShapeGeometry(s, vertices, sizeof(vertices), 6, uniform);
-}
-
-static void DrawShadowCommand(VulkanContextState& s, const DrawCommand& command)
-{
-    const Rect rect = command.rect;
-
-    if (command.spread <= 0.0f) return;
-
-    ShapeUniform uniform{};
-    uniform.resolution = s.frames.GetResolution();
-    uniform.rect_pos = {rect.x, rect.y};
-    uniform.rect_size = {rect.w, rect.h};
-    uniform.radius = ToVulkanRadii(command.radii);
-    uniform.color = ToVulkanColor(command.color);
-    uniform.shadow_spread = command.spread;
-    uniform.mode = ShapeMode::Shadow;
-
-    ShapeVertex vertices[6];
-    FillShapeVertices(vertices, command.transform, command.coverage_bounds);
-    DrawShapeGeometry(s, vertices, sizeof(vertices), 6, uniform);
-}
-
-static void DrawLineCommand(VulkanContextState& s, const DrawCommand& command)
-{
-    if (command.thickness <= 0.0f) return;
-
-    ShapeUniform uniform{};
-    uniform.resolution = s.frames.GetResolution();
-    uniform.color = ToVulkanColor(command.color);
-    uniform.line_p0 = {command.from.x, command.from.y};
-    uniform.line_p1 = {command.to.x, command.to.y};
-    uniform.thickness = command.thickness;
-    uniform.mode = ShapeMode::Line;
-
-    ShapeVertex vertices[6];
-    FillShapeVertices(vertices, command.transform, command.coverage_bounds);
-    DrawShapeGeometry(s, vertices, sizeof(vertices), 6, uniform);
-}
-
-static void DrawTextCommand(VulkanContextState& s, const DrawCommand& command)
-{
-    if (!command.texture || command.text_vertices.empty()) return;
-
-    if (command.texture->device_owner != s.device_resources) throw UsageError("Texture belongs to a different Vulkan device");
-
-    if (command.text_vertices.size() > static_cast<std::size_t>(std::numeric_limits<int>::max()))
-    {
-        throw UsageError("Too many vertices in a single draw");
-    }
-
-    TextUniform uniform{};
-    uniform.resolution = s.frames.GetResolution();
-    uniform.text_color = ToVulkanColor(command.color);
-    const PipelineSet pipelines = s.pipelines->GetPipelines();
-    s.frames.RetainTexture(command.texture);
-    DrawGeometry(s, pipelines.font_pipeline, pipelines.font_layout, command.texture->set.Get(), command.text_vertices.data(),
-                 command.text_vertices.size() * sizeof(TextureVertex), static_cast<int>(command.text_vertices.size()), &uniform, sizeof(uniform));
-}
-
-static void DrawTextureCommand(VulkanContextState& s, const DrawCommand& command)
-{
-    if (!command.texture) return;
-
-    if (command.texture->device_owner != s.device_resources) throw UsageError("Texture belongs to a different Vulkan device");
-
-    if (command.texture->set.Get() == VK_NULL_HANDLE) throw UsageError("Texture has no sampler descriptor");
-
-    TextUniform uniform{};
-    uniform.resolution = s.frames.GetResolution();
-    uniform.text_color = ToVulkanColor(command.tint);
-
-    if (command.nearest) uniform.use_nearest = 1.0f;
-
-    const PipelineSet pipelines = s.pipelines->GetPipelines();
-    s.frames.RetainTexture(command.texture);
-    DrawGeometry(s, pipelines.texture_pipeline, pipelines.font_layout, command.texture->set.Get(), command.texture_quad.data(),
-                 sizeof(command.texture_quad), 6, &uniform, sizeof(uniform));
-}
-
-static void DrawMeshCommand(VulkanContextState& s, const DrawCommand& command)
-{
-    if (command.mesh.empty()) return;
-
-    if (command.mesh.size() % 3 != 0 || command.mesh.size() > static_cast<std::size_t>(std::numeric_limits<int>::max()))
-    {
-        throw UsageError("Invalid triangle mesh size");
-    }
-    CoverageUniform uniform{};
-    uniform.resolution = s.frames.GetResolution();
-    uniform.color = ToVulkanColor(command.color);
-    const PipelineSet pipelines = s.pipelines->GetPipelines();
-    DrawGeometry(s, pipelines.coverage_pipeline, pipelines.shape_layout, VK_NULL_HANDLE, command.mesh.data(),
-                 command.mesh.size() * sizeof(CoverageVertex), static_cast<int>(command.mesh.size()), &uniform, sizeof(uniform));
-}
-
-static void ClearCommand(VulkanContextState& s, PixelRegion region)
-{
-    VkClearRect clear_rect{};
-    clear_rect.rect = ToVulkanRect(region);
-    clear_rect.baseArrayLayer = 0;
-    clear_rect.layerCount = 1;
-    VkClearAttachment attachment{};
-    attachment.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
-    attachment.colorAttachment = 0;
-    attachment.clearValue.color = {{0.0f, 0.0f, 0.0f, 0.0f}};
-    // Emit the pending batched draws first, then clear the pixels to preserve call order.
-    s.frames.FlushGeometry();
-    vkCmdClearAttachments(s.frames.GetCommandBuffer(s.frames.GetCurrentSlot()), 1, &attachment, 1, &clear_rect);
-}
-
-void VulkanContext::ExecuteDrawList(const DrawList& list)
-{
-    VulkanContextState& s = *state_;
-    s.RequireUsable();
-    for (const auto& command : list.GetCommands())
-    {
-        if (command.op == DrawOp::Clear)
-        {
-            ClearCommand(s, command.clear_region);
-            continue;
-        }
-        if (command.scissor.width <= 0 || command.scissor.height <= 0) continue;
-
-        s.frames.SetScissor(ToVulkanRect(command.scissor));
-        switch (command.op)
-        {
-        case DrawOp::Clear: break;
-        case DrawOp::Rect: DrawRectCommand(s, command); break;
-        case DrawOp::Shadow: DrawShadowCommand(s, command); break;
-        case DrawOp::Line: DrawLineCommand(s, command); break;
-        case DrawOp::Text: DrawTextCommand(s, command); break;
-        case DrawOp::Mesh: DrawMeshCommand(s, command); break;
-        case DrawOp::Texture: DrawTextureCommand(s, command); break;
-        }
-    }
-}
-
-std::optional<PixelRegion> VulkanContext::BeginFrame(std::optional<FramebufferRect> requested)
-try
-{
-    VulkanContextState& s = *state_;
-    s.RequireUsable();
-
-    if (s.frames.IsActive()) throw UsageError("BeginFrame called while a frame is active");
-
-    const PipelineSet pipelines = s.pipelines->GetPipelines();
-    auto& swapchain = s.swapchain_resources;
-
-    if (requested && !swapchain.CanRedrawRegion()) return std::nullopt;
-
-    if (!swapchain.PrepareForAcquire(*s.device_resources, s.GetQueue(), pipelines.render_pass)) return std::nullopt;
-
-    const auto extent = swapchain.GetExtent();
-    const auto size = GetPixelSize();
-    PixelRegion region{0, 0, size.width, size.height};
-    VkImageLayout previous_layout = VK_IMAGE_LAYOUT_UNDEFINED;
-    if (requested)
-    {
-        if (!swapchain.CanRedrawRegion()) return std::nullopt;
-
-        region = ToClippedPixelRegion(*requested, size);
-
-        if (region.width == 0 || region.height == 0) return std::nullopt;
-
-        previous_layout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
-    }
-    const uint32_t frame_slot = s.frames.GetCurrentSlot();
-    s.frames.PrepareSlot(s.device_resources->GetDevice());
-
-    const VkResult acquire_result = swapchain.Acquire(s.device_resources->GetDevice(), s.frames.GetImageAvailable(frame_slot));
-
-    if (!HasAcquiredSwapchainImage(acquire_result)) return std::nullopt;
-
-    // Register the recovery requirement immediately after acquisition; the swapchain and semaphore still need handling if recording cannot begin.
-    s.frames.MarkSlotForSyncRecovery();
-    swapchain.RequestRebuild();
-    s.frames.BeginRecording();
-    s.frames.SetResolution({static_cast<float>(extent.width), static_cast<float>(extent.height)});
-
-    const auto& canvas = swapchain.GetCanvas();
-    // Wait for the previous frame to finish its color writes and presentation-copy reads before this frame writes the shared canvas.
-    TransitionImage(s.frames.GetCommandBuffer(frame_slot), canvas.image, previous_layout, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
-                    VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT | VK_ACCESS_TRANSFER_READ_BIT,
-                    VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT,
-                    VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT);
-
-    const VkClearValue clear{};
-    VkRenderPassBeginInfo pass{};
-    pass.sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO;
-    pass.renderPass = pipelines.render_pass;
-    pass.framebuffer = canvas.framebuffer;
-    pass.renderArea = ToVulkanRect(region);
-    pass.clearValueCount = 1;
-    pass.pClearValues = &clear;
-    s.frames.BeginPass(pass, extent);
-
-    swapchain.MarkFrameRecordingStarted(acquire_result);
-    return region;
-}
-catch (const VulkanError& error)
-{
-    state_->device_resources->ObserveResult(static_cast<VkResult>(error.GetResult()));
-    throw;
-}
-
-void VulkanContext::SubmitFrame(const DrawList& list)
-{
-    if (!state_->frames.IsActive()) throw UsageError("Drawing requires an active frame");
-
-    try
-    {
-        SubmitActiveFrame(list);
-    }
-    catch (...)
-    {
-        state_->device_resources->ObserveException(std::current_exception());
-        AbortFrame();
-        state_->frames.GetCleanup().Rethrow("Frame");
-    }
-}
-
-static void RecordPresentationBlit(VkCommandBuffer cmd, const SwapchainResources& swapchain, FrameScheduler& frames)
-{
-    // Wait for the color writes and transition the linear canvas to transfer source for the full-frame presentation copy.
-    const VkImage source = swapchain.GetCanvas().image;
-    TransitionImage(cmd, source, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT,
-                    VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_TRANSFER_READ_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT);
-
-    const VkImage target = swapchain.GetCurrentImage();
-    TransitionImage(cmd, target, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 0, VK_PIPELINE_STAGE_TRANSFER_BIT,
-                    VK_ACCESS_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT);
-
-    const auto extent = swapchain.GetExtent();
-    VkImageBlit blit{};
-    blit.srcSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
-    blit.dstSubresource = blit.srcSubresource;
-    blit.srcOffsets[1] = {static_cast<int32_t>(extent.width), static_cast<int32_t>(extent.height), 1};
-    blit.dstOffsets[1] = blit.srcOffsets[1];
-    frames.RecordPresentationCopy(uint64_t(extent.width) * extent.height);
-    // The same-size copy is encoded directly into the swapchain's sRGB format without interpolated scaling.
-    vkCmdBlitImage(cmd, source, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, target, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &blit, VK_FILTER_NEAREST);
-
-    TransitionImage(cmd, target, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR, VK_ACCESS_TRANSFER_WRITE_BIT,
-                    VK_PIPELINE_STAGE_TRANSFER_BIT, 0, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT);
-}
-
-void VulkanContext::SubmitActiveFrame(const DrawList& list)
-{
-    VulkanContextState& state = *state_;
-    state.RequireUsable();
-
-    auto& frames = state.frames;
-    auto& swapchain = state.swapchain_resources;
-    const uint32_t frame_slot = frames.GetCurrentSlot();
-    const VkCommandBuffer cmd = frames.GetCommandBuffer(frame_slot);
-    ExecuteDrawList(list);
-    frames.FlushGeometry();
-    frames.EndPass();
-    RecordPresentationBlit(cmd, swapchain, frames);
-
-    const VkResult end_result = frames.EndRecording();
-    if (end_result != VK_SUCCESS)
-    {
-        swapchain.RequestRebuild();
-        Check(end_result, "Cannot end the command buffer");
-    }
-
-    const VkSemaphore image_available = frames.GetImageAvailable(frame_slot);
-    const VkPipelineStageFlags wait_stage = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT;
-    const VkSemaphore render_finished = swapchain.GetRenderFinished();
-
-    VkSubmitInfo submit{};
-    submit.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
-    submit.waitSemaphoreCount = 1;
-    submit.pWaitSemaphores = &image_available;
-    submit.pWaitDstStageMask = &wait_stage;
-    submit.commandBufferCount = 1;
-    submit.pCommandBuffers = &cmd;
-    submit.signalSemaphoreCount = 1;
-    submit.pSignalSemaphores = &render_finished;
-
-    const auto& device = *state.device_resources;
-    const VkQueue queue = state.GetQueue();
-    try
-    {
-        frames.Submit(device.GetDevice(), queue, submit);
-    }
-    catch (...)
-    {
-        swapchain.RequestRebuild();
-        throw;
-    }
-
-    swapchain.Present(queue);
-}
-
-void VulkanContext::AbortFrame() noexcept
-{
-    VulkanContextState& s = *state_;
-    const bool aborted = s.frames.AbortRecording(*s.device_resources);
-
-    if (aborted && s.IsUsable()) s.swapchain_resources.RequestRebuild();
-}
-
 }

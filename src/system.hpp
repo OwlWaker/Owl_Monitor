@@ -10,8 +10,21 @@
 namespace sys
 {
 
-int TerminateProcess(int pid, int sig, int* out_errno = nullptr);
-bool ProcessExists(int pid);
+struct ProcessIdentity
+{
+    int pid = 0;
+    uint64_t start_time_us = 0;
+
+    bool IsValid() const
+    {
+        return pid > 0 && start_time_us > 0;
+    }
+
+    bool operator==(const ProcessIdentity&) const = default;
+};
+
+int TerminateProcess(ProcessIdentity process, int sig, int* out_errno = nullptr);
+bool ProcessExists(ProcessIdentity process);
 
 bool SystemLanguageIsChinese();
 
@@ -50,7 +63,7 @@ struct Overview
 
 struct ProcInfo
 {
-    int pid = 0;
+    ProcessIdentity identity;
     std::string name;
     std::string display_name;
     double cpu_percent = 0.0;
@@ -90,6 +103,7 @@ class Sampler
     std::vector<CoreTick> prev_cores_;
     std::unordered_map<int, uint64_t> prev_proc_cpu_;
     std::unordered_map<int, DiskTick> prev_proc_disk_;
+    std::unordered_map<int, uint64_t> prev_proc_start_time_;
     uint64_t prev_disk_read_ = 0;
     uint64_t prev_disk_write_ = 0;
     double prev_disk_time_ = 0;

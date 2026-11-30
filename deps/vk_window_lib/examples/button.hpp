@@ -5,10 +5,15 @@
 namespace calculator
 {
 using vk_window_lib::Color;
-using vk_window_lib::MakeColorFromHex;
 using vk_window_lib::Point;
 using vk_window_lib::Rect;
 using vk_window_lib::Window;
+
+constexpr Color ColorFromHex(unsigned rgb, float alpha = 1)
+{
+    return vk_window_lib::MakeColor(static_cast<float>((rgb >> 16) & 0xff) / 255, static_cast<float>((rgb >> 8) & 0xff) / 255,
+                                    static_cast<float>(rgb & 0xff) / 255, alpha);
+}
 
 struct Palette
 {
@@ -18,43 +23,43 @@ struct Palette
 
 // The page background overlays the window backdrop; both layers keep their alpha so the system material shows through.
 inline constexpr Palette kLightPalette{
-    .backdrop = MakeColorFromHex(0xEEEBF6, 0.43f),
-    .page = MakeColorFromHex(0xF8F7FB, 0.20f),
-    .card = MakeColorFromHex(0xFFFFFF),
-    .outline = MakeColorFromHex(0xE5E1EC),
-    .display = MakeColorFromHex(0xF2EEFD),
-    .text = MakeColorFromHex(0x242036),
-    .muted = MakeColorFromHex(0x625C73),
-    .hover = MakeColorFromHex(0xEBE7F5),
-    .pressed = MakeColorFromHex(0xE1DAF0),
-    .selected = MakeColorFromHex(0xE7DFF8),
-    .key = MakeColorFromHex(0xFBFAFD),
-    .operator_key = MakeColorFromHex(0xF2EFF8),
-    .accent = MakeColorFromHex(0x6341B4),
-    .accent_hover = MakeColorFromHex(0x7351C2),
-    .accent_pressed = MakeColorFromHex(0x503296),
-    .accent_text = MakeColorFromHex(0xFFFFFF),
-    .error = MakeColorFromHex(0xAA2A45),
+    .backdrop = ColorFromHex(0xEEEBF6, 0.43f),
+    .page = ColorFromHex(0xF8F7FB, 0.20f),
+    .card = ColorFromHex(0xFFFFFF),
+    .outline = ColorFromHex(0xE5E1EC),
+    .display = ColorFromHex(0xF2EEFD),
+    .text = ColorFromHex(0x242036),
+    .muted = ColorFromHex(0x625C73),
+    .hover = ColorFromHex(0xEBE7F5),
+    .pressed = ColorFromHex(0xE1DAF0),
+    .selected = ColorFromHex(0xE7DFF8),
+    .key = ColorFromHex(0xFBFAFD),
+    .operator_key = ColorFromHex(0xF2EFF8),
+    .accent = ColorFromHex(0x6341B4),
+    .accent_hover = ColorFromHex(0x7351C2),
+    .accent_pressed = ColorFromHex(0x503296),
+    .accent_text = ColorFromHex(0xFFFFFF),
+    .error = ColorFromHex(0xAA2A45),
 };
 
 inline constexpr Palette kDarkPalette{
-    .backdrop = MakeColorFromHex(0x1D1A28, 0.53f),
-    .page = MakeColorFromHex(0x252231, 0.26f),
-    .card = MakeColorFromHex(0x2C293A),
-    .outline = MakeColorFromHex(0x403B51),
-    .display = MakeColorFromHex(0x372D4D),
-    .text = MakeColorFromHex(0xF6F2FF),
-    .muted = MakeColorFromHex(0xC2B8D3),
-    .hover = MakeColorFromHex(0x3B344D),
-    .pressed = MakeColorFromHex(0x47405D),
-    .selected = MakeColorFromHex(0x433557),
-    .key = MakeColorFromHex(0x342F45),
-    .operator_key = MakeColorFromHex(0x3C344F),
-    .accent = MakeColorFromHex(0xC8ADFF),
-    .accent_hover = MakeColorFromHex(0xDAC9FF),
-    .accent_pressed = MakeColorFromHex(0xB79AF5),
-    .accent_text = MakeColorFromHex(0x271841),
-    .error = MakeColorFromHex(0xFFABC0),
+    .backdrop = ColorFromHex(0x1D1A28, 0.53f),
+    .page = ColorFromHex(0x252231, 0.26f),
+    .card = ColorFromHex(0x2C293A),
+    .outline = ColorFromHex(0x403B51),
+    .display = ColorFromHex(0x372D4D),
+    .text = ColorFromHex(0xF6F2FF),
+    .muted = ColorFromHex(0xC2B8D3),
+    .hover = ColorFromHex(0x3B344D),
+    .pressed = ColorFromHex(0x47405D),
+    .selected = ColorFromHex(0x433557),
+    .key = ColorFromHex(0x342F45),
+    .operator_key = ColorFromHex(0x3C344F),
+    .accent = ColorFromHex(0xC8ADFF),
+    .accent_hover = ColorFromHex(0xDAC9FF),
+    .accent_pressed = ColorFromHex(0xB79AF5),
+    .accent_text = ColorFromHex(0x271841),
+    .error = ColorFromHex(0xFFABC0),
 };
 
 enum class Icon

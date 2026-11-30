@@ -1,4 +1,5 @@
 #pragma once
+
 #include <cstddef>
 #include <string>
 #include <string_view>
@@ -14,8 +15,25 @@ using Color = vk_window_lib::Color;
 using RectF = vk_window_lib::Rect;
 class Frame;
 
+namespace owl_detail
+{
+enum class ProcessColumn
+{
+    DisplayName,
+    Pid,
+    ProcessName,
+    Cpu,
+    Memory,
+    Disk,
+    Count
+};
+
+struct ProcessTableData;
+}
+
 vk_window_lib::WindowOptions CreateWindowOptions();
 
+// Time-series data shown in the overview charts.
 struct History
 {
     static constexpr int kHist = 60;
@@ -44,14 +62,15 @@ struct History
 };
 
 
-// Application declarations
 constexpr int kNavCount = 4;
 
+// Text and numeric formatting helpers.
 void DrawTextInRect(Frame& r, RectF rc, std::string_view text, float size, Color color,
                     vk_window_lib::TextAlign align = vk_window_lib::TextAlign::Left);
 std::string FormatBytes(double bytes);
 std::string FormatPercent(double v);
 
+// Pointer state passed into one UI frame.
 struct UiFrame
 {
     float mx = 0, my = 0;
@@ -69,6 +88,7 @@ struct UiHit
 
 UiHit UiTest(UiFrame& ui, RectF box);
 
+// Reusable controls and their state.
 bool DrawSecondaryButton(Frame& r, UiFrame& ui, RectF box, const std::string& label);
 bool DrawLinkButton(Frame& r, UiFrame& ui, RectF box, const std::string& label);
 int DrawSegments(Frame& r, UiFrame& ui, RectF box, const std::vector<std::string>& labels, int selected);
@@ -88,6 +108,7 @@ bool DrawSearchBox(Frame& r, UiFrame& ui, RectF box, const std::string& text, co
 bool SearchBoxApplyKeys(const input::KeyEvents& keys, std::string& text, SearchBoxState& st);
 bool SearchBoxTick(SearchBoxState& st, float dt);
 
+// Shared page and card geometry.
 constexpr float kPagePadX = 22;
 constexpr float kPagePadY = 12;
 constexpr float kPageTitleH = 50;
@@ -105,6 +126,7 @@ std::vector<RectF> LayoutCards(const RectF& content, const std::vector<float>& h
 float CardHeight(int rows, float row_h);
 void DrawPageTitle(Frame& r, const RectF& content, const char* zh, const char* en);
 
+// Overview chart renderer.
 struct Charts
 {
     History& hist;
@@ -169,10 +191,19 @@ struct ProcessesPanel
     void Draw(Frame& r, UiFrame& ui);
 
   private:
+    struct Group
+    {
+        const std::vector<int>& process_indices;
+        bool& is_open;
+        std::string_view label;
+    };
+
     void DrawHeader(Frame& r, UiFrame& ui);
     void DrawTotalRow(Frame& r, double disk);
-    void DrawProcessRow(Frame& r, UiFrame& ui, const sys::ProcInfo& p, int index, float y, bool over_list, double max_cpu, double max_mem,
-                        double max_disk);
+    void DrawProcessGroup(Frame& r, UiFrame& ui, RectF list, bool pointer_over_list, float& y, const Group& group,
+                          const owl_detail::ProcessTableData& table_data);
+    void DrawProcessRow(Frame& r, UiFrame& ui, const sys::ProcInfo& process, int index, float y, bool pointer_over_list,
+                        const owl_detail::ProcessTableData& table_data);
     void DrawScrollBar(Frame& r, RectF list, float content_h);
 };
 
@@ -194,6 +225,7 @@ struct AboutPanel
     void Draw(Frame& r, UiFrame& ui);
 };
 
+// Owns application state and coordinates sampling, input, and page rendering.
 class TaskManager
 {
     friend struct OverviewPanel;
@@ -233,6 +265,8 @@ class TaskManager
     void UpdateEndProcess(float dt);
     bool UpdateScroll(double scroll_delta);
     bool UpdateRefresh(float dt);
+    void UpdatePerformanceHistory();
+    void RefreshProcesses();
 
     void ApplySort();
     void SelectProcess(int index);
@@ -244,23 +278,25 @@ class TaskManager
         Confirm,
         ForceConfirm
     };
-    int sel_pid_ = -1;
+    sys::ProcessIdentity selected_process_;
     EndStage end_stage_ = EndStage::None;
     std::string end_msg_;
-    int end_pid_ = -1;
-    int pending_pid_ = -1;
+    sys::ProcessIdentity end_process_;
+    sys::ProcessIdentity pending_process_;
+    int last_hover_id_ = -1;
+    bool redraw_request_ = false;
     float pending_timer_ = 0;
+    float refresh_timer_ = 0;
+    float proc_timer_ = 0;
     static void EndConfirmDone(int choice, void* user);
-
-    Device overview_dev_ = Device::Cpu;
 
     struct ProcessesPageState
     {
         float scroll = 0;
-        int sort_col = 3;
-        bool sort_asc = false;
-        bool group_front_open = true;
-        bool group_bg_open = true;
+        owl_detail::ProcessColumn sort_column = owl_detail::ProcessColumn::Cpu;
+        bool sort_ascending = false;
+        bool apps_group_open = true;
+        bool background_group_open = true;
         std::string search_text;
         SearchBoxState search_box;
 
@@ -275,27 +311,29 @@ class TaskManager
         float end_wait = 2.0f;
     } settings_page_;
 
-    int last_hover_id_ = -1;
-    bool redraw_request_ = false;
+    Device overview_dev_ = Device::Cpu;
 
     vk_window_lib::Window& window_;
+    const std::string os_version_;
     vk_window_lib::Size layout_size_{};
     UiLayout layout_;
 
     Page page_ = Page::Overview;
     sys::Sampler sampler_;
-    std::unordered_map<int, vk_window_lib::Texture> app_icons_;
+    struct AppIconCache
+    {
+        sys::ProcessIdentity process;
+        vk_window_lib::Texture texture;
+    };
+    std::unordered_map<int, AppIconCache> app_icons_;
     sys::Overview ov_;
     std::vector<sys::ProcInfo> procs_;
     sys::CpuInfo cpu_;
     sys::GpuInfo gpu_;
-    const std::string os_version_;
     History hist_;
     Charts charts_{hist_};
     OverviewPanel overview_panel_{*this};
     ProcessesPanel processes_panel_{*this};
     SettingsPanel settings_panel_{*this};
     AboutPanel about_panel_{*this};
-    float refresh_timer_ = 0;
-    float proc_timer_ = 0;
 };

@@ -3,15 +3,12 @@
 #include <cstdint>
 #include <exception>
 #include <memory>
-#include <span>
 #include <vector>
 
-#include "vulkan_common.hpp"
+#include "vulkan/common.hpp"
 
 namespace vk_window_lib
 {
-struct SwapchainResources;
-
 /** @brief Queue borrowed from the shared device with its queue family; a negative slot means the shared queue fallback. */
 struct QueueLease
 {
@@ -52,15 +49,10 @@ struct DeviceResources
     DeviceResources() = default;
     DeviceResources(const DeviceResources&) = delete;
     DeviceResources& operator=(const DeviceResources&) = delete;
-    /** @brief Releases the optional validation layer debug messenger. */
-    ~DeviceResources();
-
     /** @brief Creates a Vulkan instance that supports Metal surfaces and requests the available portability extensions. */
     void CreateInstance();
-    /** @brief Picks a physical device with compatible graphics and present queues that passes surface validation. */
-    void PickPhysicalDevice(SwapchainResources& swapchain);
-    /** @brief Creates the logical device and acquires the selected queue. */
-    void CreateDevice();
+    /** @brief Creates a logical device and acquires the queue chosen during surface validation. */
+    void CreateDevice(VkPhysicalDevice physical, uint32_t queue_family);
     /** @brief Creates the atlas descriptor layout, samplers, and initial resource pool. */
     void CreateFontDescriptors();
     /** @brief Permanently marks the device as unusable. */
@@ -87,8 +79,6 @@ struct DeviceResources
 
     /** @brief Borrows the selected physical device handle. */
     VkPhysicalDevice GetPhysicalDevice() const noexcept;
-    /** @brief Borrows all queue family indices usable for graphics and presentation. */
-    std::span<const uint32_t> GetQueueFamilies() const noexcept;
 
     /** @brief Shares ownership of the current descriptor pool. */
     std::shared_ptr<DescriptorPoolOwner> RetainDescriptorPool() const noexcept;
@@ -108,21 +98,44 @@ struct DeviceResources
         bool leased = false;
     };
 
+    struct DebugMessengerDeleter
+    {
+        VkInstance instance = VK_NULL_HANDLE;
+        PFN_vkDestroyDebugUtilsMessengerEXT destroy = nullptr;
+
+        void operator()(VkDebugUtilsMessengerEXT messenger) const noexcept
+        {
+            if (messenger != VK_NULL_HANDLE) destroy(instance, messenger, nullptr);
+        }
+    };
+
     InstanceOwner instance_;
+    /** @brief Keeps validation active through logical device destruction. */
+    VulkanHandleOwner<VkDebugUtilsMessengerEXT, DebugMessengerDeleter> debug_messenger_;
     DeviceOwner device_;
     VkPhysicalDevice physical_ = VK_NULL_HANDLE;
     VkQueue queue_ = VK_NULL_HANDLE;
     uint32_t queue_family_ = 0;
-    std::vector<uint32_t> queue_families_;
     std::vector<QueueSlot> queue_slots_;
     DescriptorSetLayoutOwner font_set_layout_;
     SamplerOwner atlas_sampler_;
     SamplerOwner nearest_sampler_;
     /** @brief Owns only the current pool. Allocated atlases independently retain the pools they use. */
     std::shared_ptr<DescriptorPoolOwner> descriptor_pool_;
-    VkDebugUtilsMessengerEXT debug_messenger_ = VK_NULL_HANDLE;
-    PFN_vkDestroyDebugUtilsMessengerEXT destroy_debug_messenger_ = nullptr;
     bool unusable_ = false;
     bool lost_ = false;
 };
+
+/** @brief Physical device, graphics queue family, and mode chosen for the initial window surface. */
+struct PresentationDevice
+{
+    VkPhysicalDevice physical;
+    uint32_t queue_family;
+    VkPresentModeKHR present_mode;
+};
+
+/** @brief Selects a device and a graphics queue family that can present to the surface. */
+PresentationDevice SelectPresentationDevice(VkInstance instance, VkSurfaceKHR surface, bool vsync);
+/** @brief Validates presentation support for an existing device and chooses the surface's mode. */
+VkPresentModeKHR ChoosePresentMode(VkPhysicalDevice physical, uint32_t queue_family, VkSurfaceKHR surface, bool vsync);
 }

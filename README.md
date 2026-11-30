@@ -84,14 +84,16 @@ brew install molten-vk vulkan-headers shaderc
 
 See [`docs/VENDORED.md`](docs/VENDORED.md) for the snapshot version and update instructions.
 
+See [`docs/BUILDING.md`](docs/BUILDING.md) for the full build and packaging guide and [`docs/API.md`](docs/API.md) for application coordinate, lifecycle, sampling, and error contracts.
+
 ## Package (.app / DMG)
 
 ```sh
-./scripts/package_dmg.sh --app   # dist/OwlMonitor.app only
+./scripts/package_dmg.sh --app   # dist/OwlMonitor.app; refresh dist/OwlMonitor.zip if present
 ./scripts/package_dmg.sh         # dist/OwlMonitor.app + dist/OwlMonitor.dmg
 ```
 
-The script assembles `OwlMonitor.app` (Info.plist, `AppIcon.icns` generated from `icon/*.png`), copies the Homebrew `libMoltenVK.dylib` into `Contents/Frameworks` and rewrites the executable's reference to it, then signs the bundle and clears the quarantine attribute. Version numbers come from the latest git tag (`v0.2.3` → `0.2.3`), the same source the About page uses. Without `CODESIGN_IDENTITY` it applies an **ad-hoc signature**, which is enough for macOS to offer *Open Anyway* instead of reporting a damaged app:
+The script assembles `OwlMonitor.app` (Info.plist, `AppIcon.icns` generated from `icon/*.png`), copies the Homebrew `libMoltenVK.dylib` into `Contents/Frameworks` and rewrites the executable's reference to it, then signs the bundle and clears the quarantine attribute. If `dist/OwlMonitor.zip` already exists, it refreshes the archive from that same app bundle. The app version comes from the latest git tag (`v0.2.3` → `0.2.3`); without a tag, the executable displays `dev` and the bundle metadata uses `1.0`. Without `CODESIGN_IDENTITY` it applies an **ad-hoc signature**, which is enough for macOS to offer *Open Anyway* instead of reporting a damaged app:
 
 ```sh
 CODESIGN_IDENTITY="Developer ID Application: Your Name (TEAMID)" ./scripts/package_dmg.sh
@@ -99,19 +101,28 @@ CODESIGN_IDENTITY="Developer ID Application: Your Name (TEAMID)" ./scripts/packa
 
 ## Directory structure
 
-The source tree stays flat: one `src/` with headers grouped by layer and a small set of
-implementation units.
+The source tree stays flat: public headers stay in `src/`, while implementation files are split
+by application responsibility.
 
 ```
 src/
 ├── main.cpp                     # application entry point and event loop
-├── owl_monitor.cpp              # layout, input handling and frame submission
+├── input.cpp                    # event-to-input state translation
+├── owl_monitor.cpp              # task manager lifecycle and frame submission
+├── overview.cpp                 # overview page and charts
+├── platform_macos.mm            # AppKit icons, clipboard, URL and confirmation sheet
+├── processes.cpp                # process table and process actions
+├── settings.cpp                 # settings and about pages
+├── ui.cpp                       # shared widgets, layout, and chart drawing
+├── ui_internal.hpp              # private drawing context and theme definitions
 └── system.mm                    # system sampling and native AppKit integration
 tests/
 ├── test_owl_monitor.cpp         # pure unit tests (rect, color, history)
 ├── test_input.cpp               # input bridge tests (event translation, per-frame reset)
 └── render_smoke.cpp             # GPU readback smoke test (opt-in, OWL_BUILD_GPU_TESTS)
-deps/vk_window_lib/              # vendored vk_window_lib 1.0.1 + its trimmed GLFW sources
+deps/vk_window_lib/              # vendored vk_window_lib 1.0.4 + its trimmed GLFW sources
+docs/API.md                      # application API and behavior contract
+docs/BUILDING.md                 # build, check, and packaging instructions
 docs/VENDORED.md                 # the vendored snapshot and update notes
 scripts/package_dmg.sh           # .app / DMG packaging
 ```
@@ -120,6 +131,9 @@ scripts/package_dmg.sh           # .app / DMG packaging
 
 - **Application code**: the app and existing tests link the same implementation target.
   `main.cpp` supplies the desktop entry point.
+- **UI implementation**: `ui.cpp` owns shared widgets and chart primitives; page-specific
+  drawing lives in `overview.cpp`, `processes.cpp` and `settings.cpp`. `ui_internal.hpp` is
+  private to these implementation files.
 - **vk_window_lib**: the vendored static library owns windows, native input, text shaping and
   the Vulkan/MoltenVK backend.
 - **Layout**: there is **no layout engine**. `UiLayout::Compute` computes the sidebar, title bar
@@ -242,14 +256,16 @@ brew install molten-vk vulkan-headers shaderc
 
 快照版本和更新步骤见 [`docs/VENDORED.md`](docs/VENDORED.md)。
 
+完整构建与打包步骤见 [`docs/BUILDING.md`](docs/BUILDING.md)；应用坐标、生命周期、采样和错误约定见 [`docs/API.md`](docs/API.md)。
+
 ## 打包（.app / DMG）
 
 ```sh
-./scripts/package_dmg.sh --app   # 只产出 dist/OwlMonitor.app
+./scripts/package_dmg.sh --app   # 产出 dist/OwlMonitor.app；若 zip 已存在也会同步更新
 ./scripts/package_dmg.sh         # 产出 dist/OwlMonitor.app 与 dist/OwlMonitor.dmg
 ```
 
-脚本会组装 `OwlMonitor.app`（Info.plist、由 `icon/*.png` 生成的 `AppIcon.icns`），把 Homebrew 的 `libMoltenVK.dylib` 拷进 `Contents/Frameworks` 并改写可执行文件对它的引用，然后签名并清除 quarantine 属性。版本号取自最近的 git 标签（`v0.2.3` → `0.2.3`，与关于页显示的一致）。未设置 `CODESIGN_IDENTITY` 时自动做 **ad-hoc 签名**，足以让 macOS 给出「仍要打开」而不是报「已损坏」：
+脚本会组装 `OwlMonitor.app`（Info.plist、由 `icon/*.png` 生成的 `AppIcon.icns`），把 Homebrew 的 `libMoltenVK.dylib` 拷进 `Contents/Frameworks` 并改写可执行文件对它的引用，然后签名并清除 quarantine 属性。如果 `dist/OwlMonitor.zip` 已存在，脚本会用同一个应用包更新归档。应用版本取自最近的 git 标签（`v0.2.3` → `0.2.3`）；无标签时，可执行文件显示 `dev`，应用包元数据使用 `1.0`。未设置 `CODESIGN_IDENTITY` 时自动做 **ad-hoc 签名**，足以让 macOS 给出「仍要打开」而不是报「已损坏」：
 
 ```sh
 CODESIGN_IDENTITY="Developer ID Application: 你的名字 (TEAMID)" ./scripts/package_dmg.sh
@@ -257,18 +273,27 @@ CODESIGN_IDENTITY="Developer ID Application: 你的名字 (TEAMID)" ./scripts/pa
 
 ## 目录结构
 
-源码树保持单层 `src/`：头文件按层归组，实现按系统 / 平台 / 渲染 / UI 分层合并。
+源码树保持单层 `src/`：公开头文件留在 `src/`，实现文件按应用职责拆分。
 
 ```
 src/
 ├── main.cpp                     # 应用入口与事件循环
-├── owl_monitor.cpp              # 界面布局、输入处理与帧提交
+├── input.cpp                    # 窗口事件到输入状态的转换
+├── owl_monitor.cpp              # TaskManager 生命周期与帧提交
+├── overview.cpp                 # 总览页与图表
+├── platform_macos.mm            # AppKit 图标、剪贴板、URL 与确认面板
+├── processes.cpp                # 进程表格与进程操作
+├── settings.cpp                 # 设置页与关于页
+├── ui.cpp                       # 通用控件、布局与图表绘制
+├── ui_internal.hpp              # 私有绘制上下文与主题定义
 └── system.mm                    # 系统采样与原生 AppKit 接入
 tests/
 ├── test_owl_monitor.cpp         # 纯函数单元测试（矩形、颜色、历史）
 ├── test_input.cpp               # 输入桥测试（事件翻译、每帧清零）
 └── render_smoke.cpp             # GPU 读回冒烟测试（按需开启，OWL_BUILD_GPU_TESTS）
-deps/vk_window_lib/              # 随仓库分发的 vk_window_lib 1.0.1 + 精简 GLFW 源码
+deps/vk_window_lib/              # 随仓库分发的 vk_window_lib 1.0.4 + 精简 GLFW 源码
+docs/API.md                      # 应用 API 与行为约定
+docs/BUILDING.md                 # 构建、检查与打包说明
 docs/VENDORED.md                 # 随仓库快照与更新说明
 scripts/package_dmg.sh           # .app / DMG 打包
 ```
@@ -276,6 +301,8 @@ scripts/package_dmg.sh           # .app / DMG 打包
 ## 代码结构
 
 - **应用代码**：桌面应用和现有测试链接同一份实现，`main.cpp` 提供桌面入口。
+- **界面实现**：`ui.cpp` 集中通用控件和图表基础绘制；页面绘制分别放在 `overview.cpp`、`processes.cpp` 与
+  `settings.cpp`。`ui_internal.hpp` 仅供这些实现文件使用。
 - **vk_window_lib**：随仓库分发的静态库负责窗口、原生输入、文字排版与 Vulkan/MoltenVK 后端。
 - **布局**：**没有布局引擎**。`UiLayout::Compute`直接用窗口宽高加固定内边距/间距
   算出侧栏、标题栏与内容区；各页面与控件按同样方式算自己的行、列、卡片与单元格。

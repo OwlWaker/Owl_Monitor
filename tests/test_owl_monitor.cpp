@@ -36,7 +36,7 @@ int g_failures = 0;
 
 void CheckRect()
 {
-    constexpr RectF rect{10.0f, 20.0f, 30.0f, 40.0f};
+    const RectF rect{10.0f, 20.0f, 30.0f, 40.0f};
     CHECK(rect.GetCenterX() == 25.0f);
     CHECK(rect.GetCenterY() == 40.0f);
     CHECK(rect.Contains(10.0f, 20.0f));
@@ -46,8 +46,7 @@ void CheckRect()
 
 void CheckColor()
 {
-    constexpr Color base = vk_window_lib::MakeColorFromHex(0x804020);
-    constexpr Color translucent = vk_window_lib::WithAlpha(base, 0.25f);
+    const Color translucent = vk_window_lib::MakeColor(128.0f / 255.0f, 64.0f / 255.0f, 32.0f / 255.0f, 0.25f);
     CHECK_NEAR(translucent.r, 128.0 / 255.0, 1e-6);
     CHECK_NEAR(translucent.g, 64.0 / 255.0, 1e-6);
     CHECK_NEAR(translucent.b, 32.0 / 255.0, 1e-6);

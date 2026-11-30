@@ -7,6 +7,7 @@
 #include <vk_window_lib/color_palette.hpp>
 
 #include "event_queue.hpp"
+#include "vulkan/validation.hpp"
 
 namespace
 {
@@ -45,26 +46,36 @@ void TestWindowSoak()
     }
     Texture texture = window.CreateTexture({8, 8}, pixels, TextureOptions{.generate_mipmaps = true});
 
-    for (int frame = 0; frame < 180; ++frame)
+    constexpr int kFrameCount = 180;
+    int completed_frames = 0;
+    for (int attempt = 0; attempt < kFrameCount * 2 && completed_frames < kFrameCount; ++attempt)
     {
+        application.WaitEvents(0.001);
+        Require(application.PollEvents(), "The application quit during the window soak");
         WindowEvent event;
         while (window.PollEvent(event))
         {
         }
         if (!window.Redraw(color_white)) continue;
-        window.DrawTexture({20, 20, 80, 80}, texture, 0.0f, false);
+
+        window.DrawTexture({20, 20, 80, 80}, texture);
         window.Present();
 
-        if (frame % 20 == 0)
+        if (window.NeedsPresentationRetry()) continue;
+
+        if (completed_frames % 20 == 0)
         {
             std::vector<std::uint8_t> update(16, 0);
             for (std::size_t index = 3; index < update.size(); index += 4)
+            {
                 update[index] = 255;
+            }
             texture.Update({1, 1, 2, 2}, update);
         }
-        application.WaitEvents(0.001);
+        ++completed_frames;
     }
 
+    Require(completed_frames == kFrameCount, "The window soak did not present the required number of frames");
     Require(window.GetDroppedEventCount() == 0, "A drained window should not report dropped events");
 }
 }
@@ -75,6 +86,7 @@ int main()
     {
         TestEventQueueSoak();
         TestWindowSoak();
+        Require(GetValidationErrorCount() == 0, "The validation layer reported an error");
         std::printf("soak tests passed\n");
         return 0;
     }

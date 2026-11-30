@@ -24,10 +24,6 @@
 #include <CoreFoundation/CoreFoundation.h>
 #import <CoreGraphics/CoreGraphics.h>
 #include <IOKit/IOKitLib.h>
-#include <vk_window_lib/application.hpp>
-
-// Project declarations
-#include "platform.hpp"
 #include "system.hpp"
 
 using CFRef = std::unique_ptr<const void, decltype(&CFRelease)>;
@@ -74,6 +70,17 @@ std::string ProcNameStr(int pid)
     if (n > 0) return std::string(buf);
 
     return std::string();
+}
+
+bool ReadProcessIdentity(int pid, ProcessIdentity& out)
+{
+    struct proc_bsdinfo info{};
+    const int size = proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, sizeof(info));
+    if (size != sizeof(info) || info.pbi_pid != static_cast<uint32_t>(pid)) return false;
+
+    out.pid = pid;
+    out.start_time_us = info.pbi_start_tvsec * 1'000'000 + info.pbi_start_tvusec;
+    return out.IsValid();
 }
 
 bool SystemDiskBytes(uint64_t& read, uint64_t& write)
@@ -225,29 +232,39 @@ bool Sampler::SampleProcs(std::vector<ProcInfo>& out)
     out.clear();
     std::unordered_map<int, uint64_t> cur_cpu;
     std::unordered_map<int, DiskTick> cur_disk;
+    std::unordered_map<int, uint64_t> cur_start_time;
     for (pid_t pid : pids)
     {
         if (pid <= 0) continue;
 
-        proc_taskinfo ti{};
-        const bool has_ti = proc_pidinfo(pid, PROC_PIDTASKINFO, 0, &ti, sizeof(ti)) == sizeof(ti);
+        struct proc_taskallinfo task_info{};
+        const bool has_task_info = proc_pidinfo(pid, PROC_PIDTASKALLINFO, 0, &task_info, sizeof(task_info)) == sizeof(task_info) &&
+                                   task_info.pbsd.pbi_pid == static_cast<uint32_t>(pid);
 
         ProcInfo pi;
-        pi.pid = (int)pid;
+        pi.identity.pid = static_cast<int>(pid);
+        if (has_task_info)
+        {
+            pi.identity.start_time_us = task_info.pbsd.pbi_start_tvsec * 1'000'000 + task_info.pbsd.pbi_start_tvusec;
+        }
+        const auto previous_start_time = prev_proc_start_time_.find(static_cast<int>(pid));
+        const bool same_process = pi.identity.IsValid() && previous_start_time != prev_proc_start_time_.end() &&
+                                  previous_start_time->second == pi.identity.start_time_us;
+        if (pi.identity.IsValid()) cur_start_time[static_cast<int>(pid)] = pi.identity.start_time_us;
         pi.name = ProcNameStr(pid);
-        if (auto dn = display_names.find((int)pid); dn != display_names.end()) pi.display_name = dn->second;
-        pi.is_app = app_pids.contains((int)pid);
-        pi.frontmost = ((int)pid == front);
+        if (auto dn = display_names.find(static_cast<int>(pid)); dn != display_names.end()) pi.display_name = dn->second;
+        pi.is_app = app_pids.contains(static_cast<int>(pid));
+        pi.frontmost = (static_cast<int>(pid) == front);
         pi.mem_bytes = 0;
-        if (has_ti) pi.mem_bytes = (double)ti.pti_resident_size;
+        if (has_task_info) pi.mem_bytes = static_cast<double>(task_info.ptinfo.pti_resident_size);
 
         rusage_info_v2 ri{};
         if (proc_pid_rusage((pid_t)pid, RUSAGE_INFO_V2, (rusage_info_t*)&ri) == 0)
         {
             const uint64_t read = ri.ri_diskio_bytesread;
             const uint64_t write = ri.ri_diskio_byteswritten;
-            const auto disk = prev_proc_disk_.find((int)pid);
-            if (disk != prev_proc_disk_.end() && dt > 0.001)
+            const auto disk = prev_proc_disk_.find(static_cast<int>(pid));
+            if (same_process && disk != prev_proc_disk_.end() && dt > 0.001)
             {
                 pi.disk_read_bs = std::max(0.0, ((double)read - (double)disk->second.read) / dt);
                 pi.disk_write_bs = std::max(0.0, ((double)write - (double)disk->second.write) / dt);
@@ -255,18 +272,20 @@ bool Sampler::SampleProcs(std::vector<ProcInfo>& out)
             cur_disk[(int)pid] = {read, write};
         }
 
-        if (has_ti)
+        if (has_task_info)
         {
-            const uint64_t cpu = ti.pti_total_user + ti.pti_total_system;
-            const auto prev = prev_proc_cpu_.find((int)pid);
-            if (prev != prev_proc_cpu_.end() && dt > 0.001) pi.cpu_percent = std::max(0.0, ((double)cpu - (double)prev->second) / 1e9 / dt * 100.0);
-            cur_cpu[(int)pid] = cpu;
+            const uint64_t cpu = task_info.ptinfo.pti_total_user + task_info.ptinfo.pti_total_system;
+            const auto prev = prev_proc_cpu_.find(static_cast<int>(pid));
+            if (same_process && prev != prev_proc_cpu_.end() && dt > 0.001)
+                pi.cpu_percent = std::max(0.0, ((double)cpu - (double)prev->second) / 1e9 / dt * 100.0);
+            cur_cpu[static_cast<int>(pid)] = cpu;
         }
         out.push_back(std::move(pi));
     }
 
     prev_proc_cpu_ = std::move(cur_cpu);
     prev_proc_disk_ = std::move(cur_disk);
+    prev_proc_start_time_ = std::move(cur_start_time);
     prev_proc_time_ = now;
     return true;
 }
@@ -458,16 +477,27 @@ double SampleGpuUtilization()
     return util;
 }
 
-int TerminateProcess(int pid, int sig, int* out_errno)
+int TerminateProcess(ProcessIdentity process, int sig, int* out_errno)
 {
-    if (kill((pid_t)pid, sig) == 0) return 0;
+    if (!ProcessExists(process))
+    {
+        if (out_errno) *out_errno = ESRCH;
+        return -1;
+    }
+
+    if (kill(static_cast<pid_t>(process.pid), sig) == 0) return 0;
     if (out_errno) *out_errno = errno;
     return -1;
 }
 
-bool ProcessExists(int pid)
+bool ProcessExists(ProcessIdentity process)
 {
-    return kill((pid_t)pid, 0) == 0;
+    if (!process.IsValid()) return false;
+
+    ProcessIdentity current;
+    if (!ReadProcessIdentity(process.pid, current)) return false;
+
+    return current == process;
 }
 
 }
@@ -548,110 +578,6 @@ bool SystemDarkMode()
     CFRef value(CFPreferencesCopyAppValue(CFSTR("AppleInterfaceStyle"), kCFPreferencesAnyApplication), CFRelease);
     return value.get() && CFGetTypeID(value.get()) == CFStringGetTypeID() &&
            CFStringCompare((CFStringRef)value.get(), CFSTR("Dark"), 0) == kCFCompareEqualTo;
-}
-
-}
-
-namespace platform
-{
-
-vk_window_lib::Texture LoadAppIcon(vk_window_lib::Window& window, int pid)
-{
-    @autoreleasepool
-    {
-        constexpr int kSize = 32;
-        NSRunningApplication* app = [NSRunningApplication runningApplicationWithProcessIdentifier:(pid_t)pid];
-        NSImage* image = app.icon;
-        NSRect bounds = NSMakeRect(0, 0, kSize, kSize);
-        CGImageRef icon = [image CGImageForProposedRect:&bounds context:nil hints:nil];
-        if (!icon) return {};
-
-        return window.CreateTextureFromImage(icon, {kSize, kSize});
-    }
-}
-
-std::string ReadClipboardUtf8()
-{
-    @autoreleasepool
-    {
-        NSString* text = [[NSPasteboard generalPasteboard] stringForType:NSPasteboardTypeString];
-        if (!text || !text.UTF8String) return {};
-        std::string out = text.UTF8String;
-
-        out.erase(std::remove_if(out.begin(), out.end(), [](char ch) { return ch == '\n' || ch == '\r'; }), out.end());
-        return out;
-    }
-}
-
-void OpenUrl(const char* url)
-{
-    if (!url || !*url) return;
-    @autoreleasepool
-    {
-        NSString* str = [NSString stringWithUTF8String:url];
-        NSURL* nsurl = nil;
-        if (str) nsurl = [NSURL URLWithString:str];
-        if (nsurl) [[NSWorkspace sharedWorkspace] openURL:nsurl];
-    }
-}
-
-void ConfirmSheet(void* native_window, const char* title, const char* message, const char* ok_label, const char* cancel_label,
-                  void (*on_done)(int choice, void* user), void* user)
-{
-    NSWindow* window = (__bridge NSWindow*)native_window;
-    if (!window)
-    {
-        if (on_done) on_done(0, user);
-        return;
-    }
-
-    @autoreleasepool
-    {
-        NSAlert* alert = [[NSAlert alloc] init];
-        if (title)
-        {
-            alert.messageText = [NSString stringWithUTF8String:title];
-        }
-        else
-        {
-            alert.messageText = @"";
-        }
-        if (message)
-        {
-            alert.informativeText = [NSString stringWithUTF8String:message];
-        }
-        else
-        {
-            alert.informativeText = @"";
-        }
-        if (ok_label)
-        {
-            [alert addButtonWithTitle:[NSString stringWithUTF8String:ok_label]];
-        }
-        else
-        {
-            [alert addButtonWithTitle:@"OK"];
-        }
-        if (cancel_label)
-        {
-            [alert addButtonWithTitle:[NSString stringWithUTF8String:cancel_label]];
-        }
-        else
-        {
-            [alert addButtonWithTitle:@"Cancel"];
-        }
-
-        [alert beginSheetModalForWindow:window
-                      completionHandler:^(NSModalResponse response) {
-                        if (on_done)
-                        {
-                            int choice = 0;
-                            if (response == NSAlertFirstButtonReturn) choice = 1;
-                            on_done(choice, user);
-                        }
-                        [alert release];
-                      }];
-    }
 }
 
 }

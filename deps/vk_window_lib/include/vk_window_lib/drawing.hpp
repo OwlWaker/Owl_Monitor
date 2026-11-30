@@ -5,17 +5,17 @@
 
 namespace vk_window_lib
 {
-/** @brief Cumulative backend statistics for a single window since creation.
+/** @brief Cumulative drawing and presentation statistics for the window, and upload statistics for its shared device.
  * Use the difference between two readings to measure work over an interval. */
 struct RenderStats
 {
     /** @brief Number of draws actually recorded into the Vulkan command buffer after batching. */
     uint64_t recorded_draws = 0;
-    /** @brief Bytes written to the Vulkan upload staging area, including alignment padding. */
+    /** @brief Bytes written to the shared device's upload staging area, including alignment padding. */
     uint64_t texture_upload_bytes = 0;
-    /** @brief Number of upload batches submitted to the Vulkan queue. */
+    /** @brief Number of upload batches submitted by the shared device. */
     uint64_t upload_submissions = 0;
-    /** @brief Cumulative milliseconds spent waiting on upload fences. */
+    /** @brief Cumulative milliseconds spent waiting on the shared device's upload fences. */
     double upload_wait_ms = 0;
     /** @brief Total pixels covered by recorded canvas-to-swapchain conversions. */
     uint64_t presentation_copy_pixels = 0;

@@ -5,15 +5,12 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
-#include <span>
 #include <string>
 #include <string_view>
 #include <unordered_set>
 #include <utility>
-#include <vector>
 
 #include <vulkan/vulkan_core.h>
-#include <vulkan/vulkan_metal.h>
 
 #include <vk_window_lib/types.hpp>
 
@@ -88,9 +85,6 @@ template <class T, std::size_t Inline = 8> class SmallPointerSet
     std::array<T*, Inline> small_{};
     std::unordered_set<T*> large_;
 };
-
-/** @brief Number of independent frame slots used by a window. */
-inline constexpr int kFramesInFlight = 2;
 
 template <typename Handle, typename Parent, auto Destroy> struct VulkanHandleDeleter
 {
@@ -296,14 +290,34 @@ static_assert(sizeof(ShapeUniform) == 112, "ShapeUniform must match shape.frag p
 static_assert(offsetof(ShapeUniform, mode) == 108, "ShapeUniform::mode offset");
 static_assert(sizeof(TextUniform) == 32, "TextUniform must match the text.* push_constant block");
 
+/** @brief Converts a framebuffer pixel region to Vulkan's offset and extent. */
+inline VkRect2D ToVulkanRect(PixelRegion region)
+{
+    return {{region.x, region.y}, {static_cast<uint32_t>(region.width), static_cast<uint32_t>(region.height)}};
+}
+
 /** @brief Maps common Vulkan results to the constant names used in diagnostics. */
 const char* VkResultName(VkResult result) noexcept;
 
 /** @brief Validates that a Vulkan call succeeded. @exception VulkanError The return value is not VK_SUCCESS. */
 void Check(VkResult result, std::string_view operation);
 
-/** @brief Interprets an image acquisition result. Timeouts, not-ready results, and invalidated swapchains are retryable; other errors propagate. */
-bool HasAcquiredSwapchainImage(VkResult result);
+/** @brief Retains the Vulkan results of the end and reset operations performed when a command is aborted. */
+struct CommandCleanup
+{
+    /** @brief Refuses further use when an earlier command cleanup error was left behind. */
+    void RequireUsable(std::string_view owner) const;
+    /** @brief Rethrows the primary exception inside a handler, appending the stored cleanup diagnostics. */
+    [[noreturn]] void Rethrow(std::string_view owner) const;
+
+    /** @brief Checks whether ending or resetting the command failed during cleanup. */
+    bool HasFailed() const noexcept;
+
+    /** @brief Builds diagnostic text containing each cleanup result. */
+    std::string Describe(std::string_view owner) const;
+    VkResult end_result = VK_SUCCESS;
+    VkResult reset_result = VK_SUCCESS;
+};
 
 /** @brief Sentinel returned when no memory type matches. */
 constexpr uint32_t kNoMemoryType = UINT32_MAX;
@@ -333,9 +347,6 @@ struct BufferAllocation
     VkDevice device = VK_NULL_HANDLE;
     VkDeviceSize capacity = 0;
 };
-
-/** @brief Creates the atlas pool that supports individually freed descriptor sets. */
-DescriptorPoolOwner MakeDescriptorPool(VkDevice device);
 
 /** @brief Finds a memory type that matches both the type bit mask and the required properties. */
 uint32_t FindMemoryType(VkPhysicalDevice physical, uint32_t type_bits, VkMemoryPropertyFlags props);

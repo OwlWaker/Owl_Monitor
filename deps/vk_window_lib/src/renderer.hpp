@@ -1,6 +1,5 @@
 #pragma once
 
-#include <array>
 #include <cstdint>
 #include <memory>
 #include <optional>
@@ -12,13 +11,15 @@
 #include <vk_window_lib/drawing.hpp>
 #include <vk_window_lib/texture.hpp>
 
-#include "font.hpp"
+#include "draw_list.hpp"
 #include "geometry.hpp"
-#include "vulkan_context.hpp"
+#include "vulkan/context.hpp"
 
 namespace vk_window_lib
 {
-/** @brief Maintains drawing state for one window and converts logical points to physical pixels during recording. */
+/** @brief Owns one window's drawing state and records validated primitives into its frame.
+ * Window's public drawing methods convert logical points and are implemented against the private recording helpers of this class,
+ * so a drawing operation has a single public declaration instead of a mirrored internal one. */
 class Renderer
 {
   public:
@@ -29,55 +30,16 @@ class Renderer
     ~Renderer();
     Renderer& operator=(const Renderer&) = delete;
 
-    /** @brief Draws a filled circle in the active frame. The center and radius keep logical subpixel precision. */
-    void DrawCircle(LogicalPoint center, float radius, Color color);
-    /** @brief Strokes inward along the circumference. Zero thickness skips drawing; a thickness equal to the radius fills the circle. */
-    void DrawCircleOutline(LogicalPoint center, float radius, Color color, float thickness = 1);
-    /** @brief Draws an antialiased triangle using area coverage of target pixels. Collinear vertices produce no shape. */
-    void DrawTriangle(LogicalPoint a, LogicalPoint b, LogicalPoint c, Color color);
-    /** @brief Draws a rectangle with an optional stroke in the active frame's logical coordinates.
-     * @param thickness Inward stroke width in logical points. Zero means no stroke. */
-    void DrawRect(LogicalRect rect, Color fill, Color border = {}, float thickness = 0);
-    /** @brief Rounds all four corners of a rectangle with the same radius. Radius and stroke width are in logical points. */
-    void DrawRoundedRect(LogicalRect rect, float radius, Color fill, Color border = {}, float thickness = 0);
-    /** @brief Draws a rectangle with individually specified corner radii and an optional inward stroke. */
-    void DrawRoundedRect(LogicalRect rect, CornerRadii radii, Color fill, Color border = {}, float thickness = 0);
-    /** @brief Draws the inner outline of a rectangle with a uniform corner radius. */
-    void DrawRoundedOutline(LogicalRect rect, float radius, Color color, float thickness);
-    /** @brief Draws the inner outline of a rectangle using four independent corner radii. */
-    void DrawRoundedOutline(LogicalRect rect, CornerRadii radii, Color color, float thickness);
-    /** @brief Draws a fading shadow outside a uniformly rounded rectangle. @param spread Logical distance the shadow extends past the body bounds. */
-    void DrawShadow(LogicalRect rect, float radius, Color color, float spread);
-    /** @brief Draws a fading shadow outside a rectangle with individual corner radii.
-     * @param spread Logical distance the shadow extends beyond the body bounds. */
-    void DrawShadow(LogicalRect rect, CornerRadii radii, Color color, float spread);
-    /** @brief Draws a round-capped line segment in logical points. Coincident endpoints form a dot.
-     * @param thickness Full width between the segment sides. */
-    void DrawLine(LogicalPoint from, LogicalPoint to, Color color, float thickness = 1);
-    /// @brief Draws UTF-8 text using pre-cached glyphs, splitting lines at newline characters.
-    /// @param rect x and w define the horizontal alignment span of each line, y is the top of the first line and h is unused by layout.
-    /// @param font_size Must match the logical font size used when preparing the glyphs.
-    /// @param align Horizontal alignment of each line.
-    /// @param line_spacing Positive ratio of adjacent baseline spacing to the line height.
-    /// @exception FontUsageError Thrown before any text command is recorded when glyphs are missing from the whole text.
-    void DrawText(LogicalRect rect, std::string_view text, Color color, float font_size, TextAlign align = TextAlign::Left, float line_spacing = 1);
     /** @brief Returns the shared graphics device used by this window. */
     GraphicsDevice GetGraphicsDevice() const;
     /** @brief Creates a texture on this window's shared device outside a frame. */
     Texture CreateTexture(PixelSize size, std::span<const std::uint8_t> rgba8, TextureOptions options = {});
-    /** @brief Draws a textured quad in the active frame, optionally rotated and with a selectable sampling filter. */
-    void DrawTexture(LogicalRect destination, const Texture& texture, std::optional<Rect> source, float rotation, bool nearest, Color tint);
-    /** @brief Replaces the current clipping region using target logical coordinates. An empty range clips out all drawing. */
-    void SetScissor(LogicalRect rect);
     /** @brief Saves the current clipping region and intersects it with the given target logical rectangle. */
     void PushScissor(LogicalRect rect);
     /** @brief Restores the clipping region from before the push. @exception UsageError The clipping stack is empty. */
     void PopScissor();
     /** @brief Restores the clipping region to this frame's redraw region; pushed regions can still be restored. */
     void ClearScissor();
-    /** @brief Clears the intersection of the given logical region with this frame's redraw region to transparent black.
-     * The current transform and user clipping are ignored. */
-    void ClearRect(LogicalRect rect);
     /** @brief Right-multiplies a local transform into the current matrix in the active frame. Translation components are in logical points. */
     void PushTransform(const Transform2D& transform);
     /** @brief Restores the transform from before the push. @exception UsageError The transform stack is empty. */
@@ -130,6 +92,9 @@ class Renderer
     Transform2D GetTransform() const;
 
   private:
+    /** @brief Window's drawing methods are implemented in renderer.cpp against these recording helpers. */
+    friend class Window;
+
     /** @brief Initializes the canvas, clipping and transform from the backend's actual pixel size. */
     void PrepareFrame(PixelSize size, PixelRegion region);
     /** @brief Runs one drawing operation. Invalid arguments roll back only newly added commands; other exceptions cancel the whole frame. */
@@ -183,6 +148,8 @@ class Renderer
 
     /** @brief Loads the window's configured font on demand and creates the glyph atlas manager. */
     FontRenderer& GetFont();
+    /** @brief Finds the window's configured font without loading it. */
+    FontRenderer* FindFont() const;
 
     /** @brief Borrowed by the font and drawing commands; must be destroyed after those members. */
     VulkanContext backend_;
@@ -200,8 +167,5 @@ class Renderer
     float display_scale_ = 1.0f;
     FontRenderer* font_ = nullptr;
 };
-
-/** @brief Computes clipped triangle coverage per target pixel row and returns a mesh with the transform applied. */
-std::vector<CoverageVertex> BuildTriangleCoverage(std::array<Point, 3> points, const Transform2D& transform, PixelSize target, PixelRegion scissor);
 
 }

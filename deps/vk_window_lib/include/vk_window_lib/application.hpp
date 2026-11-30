@@ -14,8 +14,6 @@
 #include <vk_window_lib/graphics_device.hpp>
 #include <vk_window_lib/texture.hpp>
 
-struct CGImage;
-
 namespace vk_window_lib
 {
 /** @brief Native error reported by the GLFW window interface. */
@@ -327,8 +325,6 @@ class Window
     /// @exception UsageError The size is invalid, the pixel count does not match, or the window is currently drawing.
     /// @exception Error Image creation or upload failed.
     Texture CreateTexture(PixelSize size, std::span<const std::uint8_t> rgba8, TextureOptions options = {});
-    /** @brief Uploads a borrowed Core Graphics image, resized to size, as straight sRGB RGBA8. Call outside an active drawing. */
-    Texture CreateTextureFromImage(CGImage* image, PixelSize size, TextureOptions options = {});
     /// @brief Reads an image from a file outside a frame and creates a shared texture, supporting formats ImageIO can decode.
     /// @note EXIF orientation is applied automatically; the returned size and pixels are in display orientation.
     /// @exception Error The file cannot be read or decoded, or texture creation failed.
@@ -408,17 +404,20 @@ class Window
      * ignoring the current transform and user clipping. */
     void ClearRect(Rect rect);
 
-    /** @brief Enqueues a CloseRequested event in this window's event queue. */
+    /** @brief Enqueues a CloseRequested event in this window's event queue. @exception UsageError Called from another thread. */
     void RequestClose();
     /// @brief Retrieves the next event from this window's event queue.
     /// @return true when the queue is not empty, writing the event to the parameter; false when the queue is empty.
+    /// @exception UsageError Called from another thread.
     /// @note Events are collected in native callbacks by Application::PollEvents, WaitEvents, or window operations.
     bool PollEvent(WindowEvent& event);
     /// @brief Retrieves the next event from this window's event queue.
     /// @return The event when the queue is not empty, otherwise an empty value.
+    /// @exception UsageError Called from another thread.
     std::optional<WindowEvent> PollEvent();
     /// @brief Sets a callback for AppKit interactive resizing; the callback runs synchronously inside the native size-change callback.
     /// @note The callback may call Redraw, Draw*, and Present directly; exceptions are reported later at the next Application::PollEvents.
+    /// @note Replacing or clearing a running callback takes effect for subsequent resize events.
     void SetLiveResizeCallback(std::function<void()> callback);
     /** @brief Shows the native window. @param activate Whether to activate the window when showing it. */
     void Show(bool activate = true);
@@ -458,6 +457,7 @@ class Window
     /// @param options Material, compositing mode, activation state, corner radius, and Glass parameters.
     /// @exception UsageError An enumerator, corner radius, or tint is invalid, or a non-None material is requested
     /// while the window was created without a transparent framebuffer.
+    /// @exception Error The replacement native view could not be created. The previous effect is kept.
     void SetBackdrop(const WindowBackdropOptions& options);
     /** @brief Attempts to begin a full-frame draw, resetting transform and clipping and compositing the background.
      * @return true on success, after which Present or CancelDrawing must be called; false when drawing is temporarily unavailable. */
@@ -536,13 +536,13 @@ class Window
     /** @brief Reads the cumulative scroll delta published by the last poll.
      * Units depend on the native scroll type and can be distinguished from individual Scroll events. */
     Point GetScrollDelta() const;
-    /** @brief Reads this window backend's cumulative draw, upload, and conversion statistics since creation. */
+    /** @brief Reads cumulative drawing and presentation statistics for this window and upload statistics for its shared device. */
     RenderStats GetRenderStats() const;
     /// @brief Reads back a canvas region outside a frame as top-left-origin passthrough sRGB RGBA8.
     /// @param region Canvas physical pixel region, which must lie entirely inside the current canvas.
     /// @exception UsageError The window is drawing, no frame has been presented yet, or the region is out of bounds.
     std::vector<std::uint8_t> ReadPixels(PixelRegion region) const;
-    /** @brief Reads the number of events dropped by this window because of the event queue capacity limit. */
+    /** @brief Reads the number of events dropped by this window because of the event queue capacity limit. @pre Call on the main thread. */
     std::size_t GetDroppedEventCount() const noexcept;
     /** @brief Reads the logical size of the window's content area. */
     Size GetSize() const;

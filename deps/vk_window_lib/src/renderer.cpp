@@ -4,9 +4,10 @@
 #include <limits>
 #include <utility>
 
+#include "text.hpp"
 #include "renderer.hpp"
-
-#include "vulkan_runtime.hpp"
+#include "triangle.hpp"
+#include "window.hpp"
 
 namespace vk_window_lib
 {
@@ -325,9 +326,10 @@ Transform2D Renderer::GetTransform() const
     return result;
 }
 
-void Renderer::SetScissor(LogicalRect rect)
+void Window::SetScissor(Rect rect)
 {
-    RecordScissor(FramebufferRect{ToFramebufferRegion(rect)});
+    Renderer& renderer = impl_->renderer;
+    renderer.RecordScissor(FramebufferRect{renderer.ToFramebufferRegion(LogicalRect{rect})});
 }
 
 void Renderer::ClearScissor()
@@ -373,65 +375,77 @@ void Renderer::RecordClear(Rect rect)
     list_.Clear(IntersectRegions(ToClippedPixelRegion(FramebufferRect{rect}, frame_size_), frame_region_));
 }
 
-void Renderer::ClearRect(LogicalRect rect)
+void Window::ClearRect(Rect rect)
 {
-    RequireActiveFrame();
-    RecordDrawing(&Renderer::RecordClear, ToFramebufferRegion(rect));
+    Renderer& renderer = impl_->renderer;
+    renderer.RecordDrawing(&Renderer::RecordClear, renderer.ToFramebufferRegion(LogicalRect{rect}));
 }
 
-void Renderer::DrawRect(LogicalRect rect, Color fill, Color border, float thickness)
+void Window::DrawRect(Rect rect, Color fill, Color border, float thickness)
 {
-    RecordDrawing(&Renderer::RecordRect, ToFramebuffer(rect), CornerRadii{}, fill, border, thickness * display_scale_, true);
+    Renderer& renderer = impl_->renderer;
+    renderer.RecordDrawing(&Renderer::RecordRect, renderer.ToFramebuffer(LogicalRect{rect}), CornerRadii{}, fill, border,
+                           thickness * renderer.display_scale_, true);
 }
 
-void Renderer::DrawCircle(LogicalPoint center, float radius, Color color)
+void Window::DrawCircle(Point center, float radius, Color color)
 {
-    RecordDrawing(&Renderer::RecordCircle, center, radius, color, std::optional<float>{});
+    Renderer& renderer = impl_->renderer;
+    renderer.RecordDrawing(&Renderer::RecordCircle, LogicalPoint{center}, radius, color, std::optional<float>{});
 }
 
-void Renderer::DrawCircleOutline(LogicalPoint center, float radius, Color color, float thickness)
+void Window::DrawCircleOutline(Point center, float radius, Color color, float thickness)
 {
-    RecordDrawing(&Renderer::RecordCircle, center, radius, color, std::optional{thickness});
+    Renderer& renderer = impl_->renderer;
+    renderer.RecordDrawing(&Renderer::RecordCircle, LogicalPoint{center}, radius, color, std::optional{thickness});
 }
 
-void Renderer::DrawTriangle(LogicalPoint a, LogicalPoint b, LogicalPoint c, Color color)
+void Window::DrawTriangle(Point a, Point b, Point c, Color color)
 {
-    RecordDrawing(&Renderer::RecordTriangle, ToFramebuffer(a), ToFramebuffer(b), ToFramebuffer(c), color);
+    Renderer& renderer = impl_->renderer;
+    renderer.RecordDrawing(&Renderer::RecordTriangle, renderer.ToFramebuffer(LogicalPoint{a}), renderer.ToFramebuffer(LogicalPoint{b}),
+                           renderer.ToFramebuffer(LogicalPoint{c}), color);
 }
 
-void Renderer::DrawShadow(LogicalRect rect, float radius, Color color, float spread)
+void Window::DrawShadow(Rect rect, float radius, Color color, float spread)
 {
     DrawShadow(rect, {radius, radius, radius, radius}, color, spread);
 }
 
-void Renderer::DrawShadow(LogicalRect rect, CornerRadii radii, Color color, float spread)
+void Window::DrawShadow(Rect rect, CornerRadii radii, Color color, float spread)
 {
-    RecordDrawing(&Renderer::RecordShadow, ToFramebuffer(rect), ToPixelRadii(radii), color, spread * display_scale_);
+    Renderer& renderer = impl_->renderer;
+    renderer.RecordDrawing(&Renderer::RecordShadow, renderer.ToFramebuffer(LogicalRect{rect}), renderer.ToPixelRadii(radii), color,
+                           spread * renderer.display_scale_);
 }
 
-void Renderer::DrawRoundedRect(LogicalRect rect, float radius, Color fill, Color border, float thickness)
+void Window::DrawRoundedRect(Rect rect, float radius, Color fill, Color border, float thickness)
 {
     DrawRoundedRect(rect, {radius, radius, radius, radius}, fill, border, thickness);
 }
 
-void Renderer::DrawRoundedRect(LogicalRect rect, CornerRadii radii, Color fill, Color border, float thickness)
+void Window::DrawRoundedRect(Rect rect, CornerRadii radii, Color fill, Color border, float thickness)
 {
-    RecordDrawing(&Renderer::RecordRect, ToFramebuffer(rect), ToPixelRadii(radii), fill, border, thickness * display_scale_, true);
+    Renderer& renderer = impl_->renderer;
+    renderer.RecordDrawing(&Renderer::RecordRect, renderer.ToFramebuffer(LogicalRect{rect}), renderer.ToPixelRadii(radii), fill, border,
+                           thickness * renderer.display_scale_, true);
 }
 
-void Renderer::DrawRoundedOutline(LogicalRect rect, float radius, Color color, float thickness)
+void Window::DrawRoundedOutline(Rect rect, float radius, Color color, float thickness)
 {
     DrawRoundedOutline(rect, {radius, radius, radius, radius}, color, thickness);
 }
 
-void Renderer::DrawRoundedOutline(LogicalRect rect, CornerRadii radii, Color color, float thickness)
+void Window::DrawRoundedOutline(Rect rect, CornerRadii radii, Color color, float thickness)
 {
     DrawRoundedRect(rect, radii, {}, color, thickness);
 }
 
-void Renderer::DrawLine(LogicalPoint from, LogicalPoint to, Color color, float thickness)
+void Window::DrawLine(Point from, Point to, Color color, float thickness)
 {
-    RecordDrawing(&Renderer::RecordLine, ToFramebuffer(from), ToFramebuffer(to), color, thickness * display_scale_);
+    Renderer& renderer = impl_->renderer;
+    renderer.RecordDrawing(&Renderer::RecordLine, renderer.ToFramebuffer(LogicalPoint{from}), renderer.ToFramebuffer(LogicalPoint{to}), color,
+                           thickness * renderer.display_scale_);
 }
 
 void Renderer::RecordCircle(LogicalPoint center, float radius, Color color, std::optional<float> thickness)
@@ -537,9 +551,10 @@ void Renderer::RecordLine(Point from, Point to, Color color, float thickness)
     list_.DrawLine(from, to, color, thickness);
 }
 
-void Renderer::DrawText(LogicalRect rect, std::string_view text, Color color, float font_size, TextAlign align, float line_spacing)
+void Window::DrawText(Rect rect, std::string_view text, Color color, float font_size, TextAlign align, float line_spacing)
 {
-    RecordDrawing(&Renderer::RecordText, ToFramebuffer(rect), text, color, font_size, align, line_spacing);
+    Renderer& renderer = impl_->renderer;
+    renderer.RecordDrawing(&Renderer::RecordText, renderer.ToFramebuffer(LogicalRect{rect}), text, color, font_size, align, line_spacing);
 }
 
 static float SumLineMetrics(LineMetrics metrics)
@@ -558,7 +573,7 @@ void Renderer::RecordText(Rect alignment_rect, std::string_view text, Color colo
 
     if (line_spacing <= 0.0f) throw UsageError("Line spacing must be positive");
 
-    if (text.find_first_not_of('\n') == std::string_view::npos) return;
+    if (text.empty()) return;
 
     // All lines must pass cache validation before recording can start.
     FontRenderer& font = GetFont();
@@ -602,9 +617,18 @@ Texture Renderer::CreateTexture(PixelSize size, std::span<const std::uint8_t> rg
     return GetGraphicsDevice().CreateTexture(size, rgba8, options);
 }
 
-void Renderer::DrawTexture(LogicalRect destination, const Texture& texture, std::optional<Rect> source, float rotation, bool nearest, Color tint)
+void Window::DrawTexture(Rect destination, const Texture& texture, float rotation, bool nearest, Color tint)
 {
-    RecordDrawing(&Renderer::RecordTexture, ToFramebuffer(destination), texture, source, rotation, nearest, tint);
+    Renderer& renderer = impl_->renderer;
+    renderer.RecordDrawing(&Renderer::RecordTexture, renderer.ToFramebuffer(LogicalRect{destination}), texture, std::nullopt, rotation, nearest,
+                           tint);
+}
+
+void Window::DrawTexture(Rect destination, const Texture& texture, Rect source, float rotation, bool nearest, Color tint)
+{
+    Renderer& renderer = impl_->renderer;
+    renderer.RecordDrawing(&Renderer::RecordTexture, renderer.ToFramebuffer(LogicalRect{destination}), texture, std::optional<Rect>{source}, rotation,
+                           nearest, tint);
 }
 
 void Renderer::RecordTexture(Rect destination, const Texture& texture, std::optional<Rect> source, float rotation, bool nearest, Color tint)
@@ -614,11 +638,11 @@ void Renderer::RecordTexture(Rect destination, const Texture& texture, std::opti
     RequireFinite(rotation);
     RequireColor(tint);
 
-    if (!texture.resource_) throw UsageError("DrawTexture requires a valid texture");
+    if (!texture.IsValid()) throw UsageError("DrawTexture requires a valid texture");
 
     if (!GetGraphicsDevice().CanUse(texture)) throw UsageError("Texture belongs to a different Vulkan device");
 
-    const PixelSize texture_size = texture.resource_->size;
+    const PixelSize texture_size = texture.GetSize();
     const float texture_width = static_cast<float>(texture_size.width);
     const float texture_height = static_cast<float>(texture_size.height);
     const Rect source_rect = source.value_or(Rect{0.0f, 0.0f, texture_width, texture_height});
@@ -666,11 +690,7 @@ void Renderer::RemoveTextCache(std::string_view text, float font_size)
     RequireIdle("RemoveTextCache");
     const int font_pixel_size = ToPixelFontSize(font_size);
 
-    FontRenderer* font = font_;
-
-    if (!font) font = backend_.FindFont(font_path_, font_config_);
-
-    if (font) font->RemoveTextCache(text, font_pixel_size);
+    if (auto* font = FindFont()) font->RemoveTextCache(text, font_pixel_size);
 }
 
 bool Renderer::IsFontCached(std::string_view text, float font_size)
@@ -679,11 +699,15 @@ bool Renderer::IsFontCached(std::string_view text, float font_size)
     const int font_pixel_size = ToPixelFontSize(font_size);
     if (text.empty()) return true;
 
-    FontRenderer* font = font_;
-
-    if (!font) font = backend_.FindFont(font_path_, font_config_);
-
+    auto* font = FindFont();
     return font && font->IsFontCached(text, font_pixel_size);
+}
+
+FontRenderer* Renderer::FindFont() const
+{
+    if (font_) return font_;
+
+    return backend_.FindFont(font_path_, font_config_);
 }
 
 FontRenderer& Renderer::GetFont()

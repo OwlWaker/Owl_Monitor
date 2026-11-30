@@ -18,9 +18,11 @@ layout(set = 0, binding = 1) uniform sampler2D nearest_image;
 void main()
 {
     // Sampling an sRGB texture returns linear RGB; the straight alpha is applied before writing to the linear premultiplied canvas.
-    vec4 texel = texture(image, v_uv);
+    vec4 texel;
 
     if (pc.use_nearest > 0.5) texel = texture(nearest_image, v_uv);
+
+    else texel = texture(image, v_uv);
 
     const float alpha = texel.a * pc.tint.a;
     out_color = vec4(texel.rgb * pc.tint.rgb * alpha, alpha);

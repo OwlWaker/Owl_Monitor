@@ -1,4 +1,4 @@
-set(SHADER_SOURCE_DIR "${PROJECT_SOURCE_DIR}/src/shaders")
+set(SHADER_SOURCE_DIR "${PROJECT_SOURCE_DIR}/src/vulkan/shaders")
 set(SPV_DIR "${PROJECT_BINARY_DIR}/shaders")
 file(MAKE_DIRECTORY "${SPV_DIR}")
 
@@ -13,10 +13,8 @@ set(SHADER_ENTRIES
     "kTextureFragSpv=texture.frag")
 
 set(SPV_OUTPUTS "")
-set(SHADER_PAIRS "")
 foreach(entry IN LISTS SHADER_ENTRIES)
     string(REPLACE "=" ";" pair "${entry}")
-    list(GET pair 0 name)
     list(GET pair 1 file)
     set(glsl "${SHADER_SOURCE_DIR}/${file}")
     set(spv "${SPV_DIR}/${file}.spv")
@@ -29,16 +27,13 @@ foreach(entry IN LISTS SHADER_ENTRIES)
         VERBATIM)
 
     list(APPEND SPV_OUTPUTS "${spv}")
-    list(APPEND SHADER_PAIRS "${name}=${spv}")
 endforeach()
-
-string(JOIN "|" SHADER_PAIRS ${SHADER_PAIRS})
 
 set(EMBED_HEADER "${PROJECT_BINARY_DIR}/vk_window_lib_spirv.h")
 # Regenerate the private header when the SPIR-V files or the embedding script change.
 add_custom_command(
     OUTPUT "${EMBED_HEADER}"
-    COMMAND ${CMAKE_COMMAND} "-DOUT=${EMBED_HEADER}" "-DPAIRS=${SHADER_PAIRS}"
+    COMMAND ${CMAKE_COMMAND} "-DOUT=${EMBED_HEADER}" "-DSPV_DIR=${SPV_DIR}" "-DENTRIES=${SHADER_ENTRIES}"
             -P "${PROJECT_SOURCE_DIR}/cmake/EmbedSpirv.cmake"
     DEPENDS ${SPV_OUTPUTS} "${PROJECT_SOURCE_DIR}/cmake/EmbedSpirv.cmake"
     COMMENT "Embedding the SPIR-V into vk_window_lib_spirv.h"

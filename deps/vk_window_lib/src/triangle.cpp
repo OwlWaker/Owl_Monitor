@@ -2,7 +2,7 @@
 #include <cmath>
 #include <limits>
 
-#include "renderer.hpp"
+#include "triangle.hpp"
 
 namespace vk_window_lib
 {

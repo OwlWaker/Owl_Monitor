@@ -1,5 +1,4 @@
 #define GLFW_INCLUDE_NONE
-#define GLFW_EXPOSE_NATIVE_COCOA
 #include <array>
 #include <cstddef>
 #include <exception>
@@ -9,7 +8,6 @@
 #include <utility>
 
 #include <GLFW/glfw3.h>
-#include <GLFW/glfw3native.h>
 
 #include "window.hpp"
 
@@ -138,7 +136,7 @@ void WindowEvents::BindNativeCallbacks()
     CallWindowApi("glfwSetCharCallback", &glfwSetCharCallback, window_, DispatchNativeCallback<&WindowEvents::OnCharacter, unsigned int>);
     CallWindowApi("glfwSetScrollCallback", &glfwSetScrollCallback, window_, DispatchNativeCallback<&WindowEvents::OnScroll, double, double>);
     CallWindowApi("glfwSetCursorEnterCallback", &glfwSetCursorEnterCallback, window_, DispatchNativeCallback<&WindowEvents::OnCursorEnter, int>);
-    CallWindowApi("glfwSetWindowCloseCallback", &glfwSetWindowCloseCallback, window_, DispatchNativeCallback<&WindowEvents::OnClose>);
+    CallWindowApi("glfwSetWindowCloseCallback", &glfwSetWindowCloseCallback, window_, DispatchNativeCallback<&WindowEvents::RequestClose>);
     CallWindowApi("glfwSetWindowPosCallback", &glfwSetWindowPosCallback, window_, DispatchNativeCallback<&WindowEvents::OnMove, int, int>);
     CallWindowApi("glfwSetWindowSizeCallback", &glfwSetWindowSizeCallback, window_, DispatchNativeCallback<&WindowEvents::OnResize, int, int>);
     CallWindowApi("glfwSetWindowMaximizeCallback", &glfwSetWindowMaximizeCallback, window_, DispatchNativeCallback<&WindowEvents::OnMaximize, int>);
@@ -272,17 +270,21 @@ void WindowEvents::OnContentScale(float x, float y)
 
 void WindowEvents::SetLiveResizeCallback(std::function<void()> callback)
 {
-    live_resize_callback_ = std::move(callback);
+    if (callback) live_resize_callback_ = std::make_shared<std::function<void()>>(std::move(callback));
+
+    else live_resize_callback_.reset();
 }
 
 void WindowEvents::MaybeInvokeLiveResizeCallback()
 {
     if (event_error_ || !live_resize_callback_ || invoking_live_resize_ || !IsNativeWindowLiveResizing(owner_.GetNativeHandle())) return;
 
+    // Keep the running callable alive when it replaces or clears its registration.
+    const auto callback = live_resize_callback_;
     invoking_live_resize_ = true;
     try
     {
-        live_resize_callback_();
+        (*callback)();
     }
     catch (...)
     {
@@ -308,11 +310,6 @@ void WindowEvents::OnCursorEnter(int entered)
     if (entered) type = WindowEventType::PointerEnter;
 
     EnqueueEvent({.type = type});
-}
-
-void WindowEvents::OnClose()
-{
-    EnqueueEvent({.type = WindowEventType::CloseRequested});
 }
 
 void WindowEvents::OnMove(int x, int y)
@@ -345,9 +342,8 @@ void WindowEvents::OnIconify(int iconified)
 Point WindowEvents::GetEventPosition() const
 {
     double x = 0, y = 0;
-    const auto native_window = CallWindowApi("glfwGetCocoaWindow", &glfwGetCocoaWindow, window_);
 
-    if (!TryGetPointerEventPosition(native_window, x, y)) return GetLogicalCursorPosition().value;
+    if (!TryGetPointerEventPosition(owner_.GetNativeHandle(), x, y)) return GetLogicalCursorPosition().value;
 
     return ToLogicalCursorPosition(x, y).value;
 }
@@ -369,18 +365,9 @@ bool WindowEvents::PollEvent(WindowEvent& event)
     return events_.Pop(event);
 }
 
-std::optional<WindowEvent> WindowEvents::PollEvent()
-{
-    WindowEvent event;
-
-    if (!events_.Pop(event)) return std::nullopt;
-
-    return event;
-}
-
 void WindowEvents::RequestClose()
 {
-    EnqueueEvent({.type = WindowEventType::CloseRequested});
+    events_.Push({.type = WindowEventType::CloseRequested});
 }
 
 std::size_t WindowEvents::GetDroppedEventCount() const noexcept

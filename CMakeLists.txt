@@ -36,7 +36,16 @@ endif()
 string(REGEX REPLACE "^v" "" OWL_VERSION "${OWL_VERSION}")
 message(STATUS "OwlMonitor version: ${OWL_VERSION}")
 
-add_library(owl_monitor_app STATIC src/owl_monitor.cpp src/system.mm)
+add_library(owl_monitor_app STATIC
+    src/input.cpp
+    src/owl_monitor.cpp
+    src/overview.cpp
+    src/platform_macos.mm
+    src/processes.cpp
+    src/settings.cpp
+    src/system.mm
+    src/ui.cpp
+)
 target_include_directories(owl_monitor_app PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src")
 target_compile_options(owl_monitor_app PRIVATE -Wall -Wextra)
 target_compile_definitions(owl_monitor_app PRIVATE OWL_VERSION="${OWL_VERSION}")

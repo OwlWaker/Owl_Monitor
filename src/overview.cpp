@@ -1,0 +1,447 @@
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstddef>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "ui_internal.hpp"
+
+using sys::Tr;
+
+// Overview layout and device-specific detail cards.
+namespace
+{
+constexpr float kMiniPadX = 3.0f;
+constexpr float kMiniPadY = 4.0f;
+constexpr float kStatLabelH = 20.0f;
+constexpr float kStatValueH = 26.0f;
+constexpr float kStatGap = 2.0f;
+constexpr float kStatRowGap = 8.0f;
+constexpr float kMemRowH = 56.0f;
+constexpr size_t kDeviceCount = static_cast<size_t>(Device::Count);
+
+struct DeviceSummary
+{
+    Device device;
+    const char* label_zh;
+    const char* label_en;
+    double value;
+    bool is_rate;
+};
+
+struct PageColumns
+{
+    RectF list;
+    RectF detail;
+};
+
+PageColumns OverviewColumns(const RectF& content)
+{
+    constexpr float kListWidth = 193.0f;
+    constexpr float kGap = 22.0f;
+    const float x = content.x + kPagePadX;
+    const float y = content.y + kPagePadY + kPageTitleH + 4.0f;
+    const float width = content.w - kPagePadX * 2.0f;
+    const float height = content.GetBottom() - y - 20.0f;
+    return {{x, y, kListWidth, height}, {x + kListWidth + kGap, y, std::max(0.0f, width - kListWidth - kGap), height}};
+}
+
+RectF DeviceItem(const RectF& list, size_t index)
+{
+    constexpr float kGap = 6.0f;
+    constexpr float kHeight = 70.0f;
+    return {list.x, list.y + static_cast<float>(index) * (kHeight + kGap), list.w, kHeight};
+}
+
+struct DetailColumnRects
+{
+    RectF label;
+    RectF usage;
+    RectF sub_label;
+    RectF bar;
+    RectF stats;
+};
+
+DetailColumnRects DetailColumn(const RectF& rc)
+{
+    constexpr float kPadX = 4.0f;
+    constexpr float kPadTop = 6.0f;
+    constexpr float kLabelH = 20.0f;
+    constexpr float kLabelGap = 4.0f;
+    constexpr float kSubLabelH = 18.0f;
+    constexpr float kSubLabelGap = 4.0f;
+    constexpr float kBarH = 28.0f;
+    constexpr float kBarGap = 18.0f;
+    constexpr float kUsageGap = 26.0f;
+    const float x = rc.x + kPadX;
+    const float width = std::max(0.0f, rc.w - kPadX * 2.0f);
+    float y = rc.y + kPadTop;
+
+    DetailColumnRects out;
+    out.label = RectF{x, y, width, kLabelH};
+    y += kLabelH + kLabelGap;
+    const float fixed_below = kSubLabelH + kSubLabelGap + kBarH + kBarGap + 3.0f * kMemRowH + kUsageGap;
+    out.usage = RectF{x, y, width, std::max(0.0f, rc.GetBottom() - y - fixed_below)};
+    y = out.usage.y + out.usage.h + kUsageGap;
+    out.sub_label = RectF{x, y, width, kSubLabelH};
+    y += kSubLabelH + kSubLabelGap;
+    out.bar = RectF{x, y, width, kBarH};
+    y += kBarH + kBarGap;
+    out.stats = RectF{x, y, width, 3.0f * kMemRowH};
+    return out;
+}
+
+RectF EqualCell(const RectF& row, int index, int count)
+{
+    const float cell_width = row.w / (float)count;
+    return RectF{row.x + (float)index * cell_width, row.y, cell_width, row.h};
+}
+
+void DrawStatCell(Frame& r, RectF cell, const std::string& label, const std::string& value)
+{
+    DrawFittedText(r, {cell.x, cell.y, cell.w - 6, kStatLabelH}, label, 12, r.palette.muted);
+    DrawFittedText(r, {cell.x, cell.y + kStatLabelH + kStatGap, cell.w - 6, kStatValueH}, value, 19, r.palette.text);
+}
+
+void DrawStatRow(Frame& r, RectF row, const std::string& label_a, const std::string& value_a, const std::string& label_b,
+                 const std::string& value_b)
+{
+    DrawStatCell(r, EqualCell(row, 0, 2), label_a, value_a);
+    DrawStatCell(r, EqualCell(row, 1, 2), label_b, value_b);
+}
+
+std::string ChartHistoryLabel(float interval)
+{
+    return std::to_string((int)(interval * History::kHist)) + Tr(" 秒", " s");
+}
+
+void DrawChartLabels(Frame& r, RectF box, std::string_view history, const std::string& peak)
+{
+    DrawTextInRect(r, {box.GetRight() - 122, box.y - 20, 122, 18}, peak, 12, r.palette.muted, TextAlign::Right);
+    DrawTextInRect(r, {box.x, box.GetBottom() + 2, 100, 16}, history, 11, r.palette.muted);
+    DrawTextInRect(r, {box.GetRight() - 30, box.GetBottom() + 2, 30, 16}, "0", 11, r.palette.muted, TextAlign::Right);
+}
+
+void DrawChartBlock(Frame& r, Charts& charts, RectF box, const std::vector<float>& data, Color color, std::string_view history,
+                    const std::string& peak)
+{
+    r.DrawRoundedRect(box, 5, r.palette.plot);
+    charts.DrawRefLines(r, box);
+    charts.DrawAreaLine(r, box, data, color);
+    r.DrawRoundedOutline(box, 5, r.palette.border, 1);
+    DrawChartLabels(r, box, history, peak);
+}
+
+std::vector<float> DiskTotalSeries(const History& hist)
+{
+    std::vector<float> out(std::max(hist.disk_read_hist.size(), hist.disk_write_hist.size()), 0.0f);
+    for (size_t i = 0; i < hist.disk_read_hist.size(); ++i)
+    {
+        out[i] += hist.disk_read_hist[i];
+    }
+    for (size_t i = 0; i < hist.disk_write_hist.size(); ++i)
+    {
+        out[i] += hist.disk_write_hist[i];
+    }
+    return out;
+}
+
+float SeriesMax(const std::vector<float>& a, const std::vector<float>& b = {})
+{
+    float max_value = 0.0f;
+    for (float v : a)
+    {
+        max_value = std::max(max_value, v);
+    }
+    for (float v : b)
+    {
+        max_value = std::max(max_value, v);
+    }
+    return max_value;
+}
+}
+
+void OverviewPanel::Draw(Frame& r, UiFrame& ui)
+{
+    const RectF& content = owner_.layout_.content;
+    const PageColumns columns = OverviewColumns(content);
+    DrawPageTitle(r, content, "性能", "Performance");
+
+    DrawDeviceList(r, ui, columns.list);
+
+    const Device dev = owner_.overview_dev_;
+    std::string_view label;
+    std::string value;
+    switch (dev)
+    {
+    case Device::Cpu:
+
+        label = "CPU";
+        value = owner_.cpu_.model;
+        break;
+
+    case Device::Memory:
+
+        label = Tr("内存", "Memory");
+        value = FormatBytes(owner_.ov_.mem_total);
+        break;
+
+    case Device::Disk:
+
+        label = Tr("磁盘", "Disk");
+        value = FormatBytes(owner_.ov_.disk_total);
+        break;
+
+    default:
+
+        label = "GPU";
+        value = owner_.gpu_.name;
+        break;
+    }
+    const RectF& detail = columns.detail;
+    r.DrawLine({detail.x - 11, detail.y}, {detail.x - 11, detail.GetBottom()}, r.palette.divider, 1);
+    DrawTextInRect(r, {detail.x + 4, detail.y, detail.w, 39}, label, 25, r.palette.text);
+    const float value_w = detail.w * 0.62f;
+    DrawFittedText(r, {detail.GetRight() - value_w - 4, detail.y + 2, value_w, 39}, value, 14, r.palette.secondary, TextAlign::Right);
+    const RectF body{detail.x, detail.y + 42, detail.w, detail.h - 42};
+    switch (dev)
+    {
+    case Device::Cpu: DrawCpuDetail(r, body); break;
+    case Device::Memory: DrawMemoryDetail(r, body); break;
+    case Device::Disk: DrawDiskDetail(r, body); break;
+    default: DrawGpuDetail(r, body); break;
+    }
+}
+
+void OverviewPanel::DrawDeviceList(Frame& r, UiFrame& ui, RectF list)
+{
+    auto& tm = owner_;
+    auto& hist = tm.hist_;
+    auto& ov = tm.ov_;
+
+    float cpu_now = 0.0f;
+    if (!hist.cpu_hist.empty()) cpu_now = hist.cpu_hist.back();
+    const std::array<DeviceSummary, kDeviceCount> devices{{
+        {Device::Cpu, "CPU", "CPU", cpu_now, false},
+        {Device::Memory, "内存", "Memory", ov.mem_percent, false},
+        {Device::Disk, "磁盘", "Disk", ov.disk_read_bs + ov.disk_write_bs, true},
+        {Device::Gpu, "GPU", "GPU", hist.gpu_util, false},
+    }};
+
+    for (size_t index = 0; index < devices.size(); ++index)
+    {
+        const DeviceSummary& device = devices[index];
+        const RectF item = DeviceItem(list, index);
+        const UiHit hit = UiTest(ui, item);
+
+        if (hit.click) tm.overview_dev_ = device.device;
+
+        const bool selected = tm.overview_dev_ == device.device;
+        if (selected)
+        {
+            r.DrawRoundedRect(item, 7, r.palette.selected, r.palette.border, 1);
+            r.DrawRoundedRect({item.x + 1, item.GetCenterY() - 11, 3, 22}, 1.5f, r.palette.accent);
+        }
+        else if (hit.hover) r.DrawRoundedRect(item, 7, r.palette.hover, r.palette.border, 1);
+
+        else r.DrawRoundedRect(item, 7, r.palette.card, r.palette.border, 1);
+
+        constexpr float kItemPadX = 12.0f;
+        constexpr float kItemPadY = 9.0f;
+        constexpr float kThumbWidth = 67.0f;
+        constexpr float kThumbHeight = 50.0f;
+        constexpr float kItemGap = 10.0f;
+        const RectF thumb{item.x + kItemPadX, item.y + kItemPadY, kThumbWidth, kThumbHeight};
+        const RectF text_col{thumb.x + kThumbWidth + kItemGap, item.y + kItemPadY, std::max(0.0f, item.w - kItemPadX * 2.0f - kThumbWidth - kItemGap),
+                             std::max(0.0f, item.h - kItemPadY * 2.0f)};
+        r.DrawRoundedRect(thumb, 6, r.palette.plot, r.palette.border, 1);
+
+        const RectF mini{thumb.x + kMiniPadX, thumb.y + kMiniPadY, thumb.w - kMiniPadX * 2.0f, thumb.h - kMiniPadY * 2.0f};
+        switch (device.device)
+        {
+        case Device::Cpu: tm.charts_.DrawAreaLine(r, mini, hist.cpu_hist, r.palette.blue); break;
+        case Device::Memory: tm.charts_.DrawAreaLine(r, mini, hist.mem_hist, r.palette.purple); break;
+        case Device::Disk: {
+            const std::vector<float> disk = DiskTotalSeries(hist);
+            tm.charts_.DrawRateLine(r, mini, disk, r.palette.green, SeriesMax(disk));
+            break;
+        }
+        default: tm.charts_.DrawAreaLine(r, mini, hist.gpu_hist, r.palette.orange); break;
+        }
+
+        Color name_text = r.palette.secondary;
+        if (selected) name_text = r.palette.text;
+        DrawTextInRect(r, RectF{text_col.x, text_col.y, text_col.w, 22}, Tr(device.label_zh, device.label_en), 15, name_text);
+
+        std::string value_text = FormatPercent(device.value);
+        if (device.is_rate) value_text = FormatBytes(device.value) + "/s";
+        DrawFittedText(r, {text_col.x, text_col.y + 24, text_col.w, 20}, value_text, 15, r.palette.text);
+    }
+}
+
+void OverviewPanel::DrawCpuDetail(Frame& r, RectF rc)
+{
+    auto& tm = owner_;
+    const auto& cpu = tm.cpu_;
+    const auto& ov = tm.ov_;
+    const auto& hist = tm.hist_;
+
+    const float stat_cell_h = kStatLabelH + kStatGap + kStatValueH;
+    const float stats_height = 2.0f * stat_cell_h + kStatRowGap;
+    const float x = rc.x + 4.0f;
+    const float width = std::max(0.0f, rc.w - 8.0f);
+    const RectF label_row{x, rc.y + 6, width, 20};
+    const RectF stats{x, rc.GetBottom() - stats_height, width, stats_height};
+    const float chart_y = label_row.GetBottom() + 3.0f;
+    const float chart_h = std::max(0.0f, stats.y - chart_y - 53.0f) * 0.55f;
+    const RectF chart{x, chart_y, width, chart_h};
+    const RectF core_label_row{x, chart.GetBottom() + 23.0f, width, 20};
+    const float grid_top = core_label_row.GetBottom() + 4.0f;
+    const RectF grid{x, grid_top, width, std::max(0.0f, stats.y - grid_top - 10.0f)};
+
+    DrawTextInRect(r, label_row, Tr("CPU 总体利用率", "Overall CPU utilization"), 13, r.palette.muted);
+    DrawChartBlock(r, tm.charts_, chart, hist.cpu_hist, r.palette.blue, ChartHistoryLabel(tm.settings_page_.perf_interval), "100%");
+    DrawTextInRect(r, core_label_row, Tr("逻辑处理器", "Logical processors"), 13, r.palette.muted);
+    tm.charts_.DrawCoreGrid(r, grid, cpu.s_cores, cpu.p_cores, cpu.e_cores);
+
+    auto cell_at = [&](int row, int column) {
+        const RectF row_rc{stats.x, stats.y + (float)row * (stat_cell_h + kStatRowGap), stats.w, stat_cell_h};
+        return EqualCell(row_rc, column, 4);
+    };
+    float cpu_utilization = 0.0f;
+    if (!hist.cpu_hist.empty()) cpu_utilization = hist.cpu_hist.back();
+    DrawStatCell(r, cell_at(0, 0), Tr("利用率", "Utilization"), FormatPercent(cpu_utilization));
+    DrawStatCell(r, cell_at(0, 1), Tr("核心", "Cores"), std::to_string(cpu.physical));
+    DrawStatCell(r, cell_at(0, 2), Tr("逻辑处理器", "Logical processors"), std::to_string(cpu.logical));
+    DrawStatCell(r, cell_at(0, 3), Tr("进程", "Processes"), std::to_string(ov.proc_count));
+
+    std::string core_label;
+    std::string core_count;
+    auto append_core = [&](int n, const char* tag) {
+        if (n <= 0) return;
+        if (!core_label.empty())
+        {
+            core_label += " / ";
+            core_count += " / ";
+        }
+        core_label += tag;
+        core_count += std::to_string(n);
+    };
+    append_core(cpu.s_cores, "S");
+    append_core(cpu.p_cores, "P");
+    append_core(cpu.e_cores, "E");
+    core_label += Tr(" 核", " cores");
+    DrawStatCell(r, cell_at(1, 0), Tr("L1 缓存", "L1 cache"), FormatBytes(cpu.cache.l1d));
+    std::string l2 = "—";
+    if (cpu.cache.l2 > 0) l2 = FormatBytes(cpu.cache.l2);
+    DrawStatCell(r, cell_at(1, 1), Tr("L2 缓存", "L2 cache"), l2);
+
+    std::string l3 = "—";
+    if (cpu.cache.l3 > 0) l3 = FormatBytes(cpu.cache.l3);
+    DrawStatCell(r, cell_at(1, 2), Tr("L3 缓存", "L3 cache"), l3);
+    DrawStatCell(r, cell_at(1, 3), core_label, core_count);
+}
+
+void OverviewPanel::DrawMemoryDetail(Frame& r, RectF rc)
+{
+    auto& tm = owner_;
+    const auto& ov = tm.ov_;
+    const auto& hist = tm.hist_;
+    const DetailColumnRects c = DetailColumn(rc);
+
+    DrawTextInRect(r, c.label, Tr("内存使用", "Memory usage"), 13, r.palette.muted);
+    DrawChartBlock(r, tm.charts_, c.usage, hist.mem_hist, r.palette.purple, ChartHistoryLabel(tm.settings_page_.perf_interval),
+                   FormatBytes(ov.mem_total));
+
+    DrawTextInRect(r, c.sub_label, Tr("内存构成", "Memory composition"), 13, r.palette.muted);
+    r.DrawRoundedRect(c.bar, 3, r.palette.track);
+    const double parts[] = {ov.mem_app, ov.mem_wired, ov.mem_compressed, ov.mem_cached};
+    const Color colors[] = {r.palette.accent, r.palette.blue, r.palette.purple, r.palette.green};
+    const double total = parts[0] + parts[1] + parts[2] + parts[3];
+    float x = c.bar.x;
+    for (int i = 0; i < 4; ++i)
+    {
+        float w = 0.0f;
+        if (total > 0.0) w = c.bar.w * (float)(parts[i] / total);
+        if (w > 1.0f) r.DrawRect(RectF{x, c.bar.y, w, c.bar.h}, colors[i]);
+        x += w;
+    }
+    r.DrawRoundedOutline(c.bar, 3, r.palette.border, 1);
+
+    auto row = [&](int index) { return RectF{c.stats.x, c.stats.y + (float)index * kMemRowH, c.stats.w, kStatLabelH + kStatGap + kStatValueH}; };
+    DrawStatRow(r, row(0), Tr("已使用 (已压缩)", "In use (compressed)"), Tr("可用", "Available"),
+                FormatBytes(ov.mem_used) + " (" + FormatBytes(ov.mem_compressed) + ")", FormatBytes(std::max(0.0, ov.mem_total - ov.mem_used)));
+    DrawStatRow(r, row(1), Tr("已提交", "Committed"), Tr("已缓存文件", "Cached files"),
+                FormatBytes(ov.mem_used + ov.mem_cached) + " / " + FormatBytes(ov.mem_total), FormatBytes(ov.mem_cached));
+    DrawStatRow(r, row(2), Tr("App 内存", "App memory"), Tr("联动内存", "Wired memory"), FormatBytes(ov.mem_app), FormatBytes(ov.mem_wired));
+}
+
+void OverviewPanel::DrawDiskDetail(Frame& r, RectF rc)
+{
+    auto& tm = owner_;
+    const auto& ov = tm.ov_;
+    const auto& hist = tm.hist_;
+    const DetailColumnRects c = DetailColumn(rc);
+
+    DrawTextInRect(r, c.label, Tr("磁盘使用", "Disk usage"), 13, r.palette.muted);
+    const float max_rate = SeriesMax(hist.disk_read_hist, hist.disk_write_hist);
+    r.DrawRoundedRect(c.usage, 5, r.palette.plot);
+    tm.charts_.DrawRefLines(r, c.usage);
+    tm.charts_.DrawRateLine(r, c.usage, hist.disk_read_hist, r.palette.green, max_rate);
+    tm.charts_.DrawRateLine(r, c.usage, hist.disk_write_hist, r.palette.yellow, max_rate);
+    r.DrawRoundedOutline(c.usage, 5, r.palette.border, 1);
+    DrawChartLabels(r, c.usage, ChartHistoryLabel(tm.settings_page_.perf_interval), FormatBytes(max_rate) + "/s");
+
+    DrawTextInRect(r, c.sub_label, Tr("读 / 写速率", "Read / Write rate"), 13, r.palette.muted);
+    const double read = ov.disk_read_bs;
+    const double write = ov.disk_write_bs;
+    r.DrawRoundedRect(c.bar, 3, r.palette.track);
+    if (read + write > 0.01)
+    {
+        const float split = (float)(read / (read + write));
+        r.DrawRect(RectF{c.bar.x, c.bar.y, c.bar.w * split, c.bar.h}, r.palette.green);
+        r.DrawRect(RectF{c.bar.x + c.bar.w * split, c.bar.y, c.bar.w * (1.0f - split), c.bar.h}, r.palette.yellow);
+    }
+    r.DrawRoundedOutline(c.bar, 3, r.palette.border, 1);
+
+    auto row = [&](int index) { return RectF{c.stats.x, c.stats.y + (float)index * kMemRowH, c.stats.w, kStatLabelH + kStatGap + kStatValueH}; };
+    std::string read_text = FormatBytes(ov.disk_read_bs) + "/s";
+    std::string write_text = FormatBytes(ov.disk_write_bs) + "/s";
+    DrawStatRow(r, row(0), Tr("读速率", "Read"), Tr("写速率", "Write"), read_text, write_text);
+    DrawStatRow(r, row(1), Tr("总速率", "Total"), Tr("容量", "Capacity"), FormatBytes(ov.disk_read_bs + ov.disk_write_bs) + "/s",
+                FormatBytes(ov.disk_total));
+    DrawStatRow(r, row(2), Tr("已用", "Used"), Tr("可用", "Available"), FormatBytes(std::max(0.0, ov.disk_total - ov.disk_free)),
+                FormatBytes(ov.disk_free));
+}
+
+void OverviewPanel::DrawGpuDetail(Frame& r, RectF rc)
+{
+    auto& tm = owner_;
+    const auto& ov = tm.ov_;
+    const auto& gpu = tm.gpu_;
+    const auto& hist = tm.hist_;
+    const DetailColumnRects c = DetailColumn(rc);
+
+    DrawTextInRect(r, c.label, Tr("GPU 使用", "GPU usage"), 13, r.palette.muted);
+    DrawChartBlock(r, tm.charts_, c.usage, hist.gpu_hist, r.palette.orange, ChartHistoryLabel(tm.settings_page_.perf_interval), "100%");
+
+    std::string arch = Tr("架构 · ", "Architecture · ") + gpu.arch;
+    if (gpu.cores > 0) arch += std::string(Tr(" · 核心 × ", " · Cores × ")) + std::to_string(gpu.cores);
+    DrawTextInRect(r, c.sub_label, arch, 13, r.palette.muted);
+
+    r.DrawRoundedRect(c.bar, 3, r.palette.track, r.palette.border, 1);
+    if (gpu.mem_bytes > 0.0)
+    {
+        const double frac = std::min(1.0, gpu.mem_bytes / std::max(1.0, ov.mem_total));
+        r.DrawRect(RectF{c.bar.x, c.bar.y, c.bar.w * (float)frac, c.bar.h}, r.palette.orange);
+    }
+
+    auto row = [&](int index) { return RectF{c.stats.x, c.stats.y + (float)index * kMemRowH, c.stats.w, kStatLabelH + kStatGap + kStatValueH}; };
+    std::string gpu_core_count = "—";
+    if (gpu.cores > 0) gpu_core_count = std::to_string(gpu.cores);
+    DrawStatRow(r, row(0), Tr("利用率", "Utilization"), Tr("核心", "Cores"), FormatPercent(hist.gpu_util), gpu_core_count);
+    DrawStatRow(r, row(1), Tr("架构", "Architecture"), Tr("显存 / 统一内存", "VRAM / Unified memory"), gpu.arch, FormatBytes(gpu.mem_bytes));
+    DrawStatRow(r, row(2), Tr("名称", "Name"), Tr("图形接口", "Graphics API"), gpu.name, "Vulkan / MoltenVK");
+}

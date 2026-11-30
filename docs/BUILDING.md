@@ -1,0 +1,193 @@
+# Building OwlMonitor
+
+[English](#building-owlmonitor) · [简体中文](#简体中文)
+
+This guide covers configuring, building, running the existing checks, and packaging OwlMonitor on macOS. The project and its vendored `vk_window_lib` support macOS only. The app currently targets Apple Silicon and macOS 26.2 or later.
+
+## Requirements
+
+- macOS 26.2 or later on Apple Silicon
+- CMake 3.25 or later
+- Xcode Command Line Tools and an Apple Clang C++20 / Objective-C++20 toolchain
+- Homebrew packages: `molten-vk`, `vulkan-headers`, and `shaderc` (`glslc`)
+
+Install the Vulkan toolchain with:
+
+```sh
+brew install cmake molten-vk vulkan-headers shaderc
+```
+
+The GLFW Cocoa sources and `vk_window_lib` are vendored in `deps/`; configuring the project does not download dependencies. CMake locates Vulkan headers and MoltenVK under the standard Homebrew prefixes `/opt/homebrew` and `/usr/local`.
+
+## Configure and build
+
+Run commands from the repository root:
+
+```sh
+cmake --preset macos
+cmake --build --preset macos
+```
+
+The configure preset writes to `build/macos`. The executable is written to `target/owl_monitor`:
+
+```sh
+./target/owl_monitor
+```
+
+The default configuration enables the existing unit and input tests. Run them with:
+
+```sh
+ctest --test-dir build/macos --output-on-failure
+```
+
+To configure without building those targets, use a separate build directory:
+
+```sh
+cmake -S . -B build/app-only -DOWL_BUILD_TESTS=OFF
+cmake --build build/app-only
+```
+
+`OWL_BUILD_GPU_TESTS` is an opt-in option for the GPU readback smoke test. It requires a working macOS graphical session and Vulkan runtime:
+
+```sh
+cmake -S . -B build/gpu-tests -DOWL_BUILD_GPU_TESTS=ON
+cmake --build build/gpu-tests
+ctest --test-dir build/gpu-tests --output-on-failure
+```
+
+## Build options and outputs
+
+| CMake option | Default | Effect |
+| --- | --- | --- |
+| `OWL_BUILD_TESTS` | `ON` | Builds and registers the existing unit and input tests. |
+| `OWL_BUILD_GPU_TESTS` | `OFF` | Adds the GPU readback smoke test. |
+
+The application is composed of the `owl_monitor` executable, the `owl_monitor_app` static target, and `vk_window_lib::vk_window_lib`. Shader sources are compiled to SPIR-V during the build by `glslc`; the app does not compile shaders at runtime. Build outputs are directed to the repository's `target/` directory.
+
+## Package the app and DMG
+
+The packaging script creates `dist/OwlMonitor.app`; without `--app`, it also creates `dist/OwlMonitor.dmg`. If `dist/OwlMonitor.zip` already exists, either command refreshes it from the new app bundle:
+
+```sh
+./scripts/package_dmg.sh --app
+./scripts/package_dmg.sh
+```
+
+The script uses the Homebrew MoltenVK library. It applies an ad-hoc signature when `CODESIGN_IDENTITY` is unset. To sign with a Developer ID identity, set it for the packaging command:
+
+```sh
+CODESIGN_IDENTITY="Developer ID Application: Your Name (TEAMID)" ./scripts/package_dmg.sh
+```
+
+The app version comes from the latest Git tag (`v0.2.3` becomes `0.2.3`). Without a tag, the executable displays `dev` while the `.app` metadata uses `1.0`. Release builds and uploads follow the project release instructions in [`AGENTS.md`](../AGENTS.md). The GitHub Actions workflow builds and packages tagged releases.
+
+## Troubleshooting
+
+| Symptom | Check |
+| --- | --- |
+| CMake cannot find Vulkan headers | Confirm `vulkan-headers` is installed and the Homebrew prefix is `/opt/homebrew` or `/usr/local`. |
+| CMake cannot find `glslc` | Install `shaderc` and ensure the Homebrew `bin` directory is on `PATH`. |
+| CMake cannot find MoltenVK | Install `molten-vk`; inspect `deps/vk_window_lib/cmake/MoltenVK.cmake` for supported discovery variables and paths. |
+| The build uses stale dependency paths | Remove the affected build directory and configure it again. |
+| The app cannot start due to MoltenVK | Re-run `brew install molten-vk` and use the packaging script for a self-contained `.app`. |
+| GPU test cannot create a window | Run it in a logged-in macOS graphical session and confirm the Vulkan/MoltenVK runtime is available. |
+
+For the dependency snapshot and update notes, see [`docs/VENDORED.md`](VENDORED.md). For drawing lifecycle, coordinates, text-cache rules, and error behavior, see the [application API](API.md) and [`vk_window_lib` API](../deps/vk_window_lib/docs/API.md).
+
+---
+
+## 简体中文
+
+[English](#building-owlmonitor) · [简体中文](#简体中文)
+
+本文介绍如何在 macOS 上配置、构建、运行现有检查并打包 OwlMonitor。项目及其随仓库提供的 `vk_window_lib` 仅支持 macOS。当前应用面向 Apple 芯片和 macOS 26.2 或更新版本。
+
+## 环境要求
+
+- Apple 芯片设备上的 macOS 26.2 或更新版本
+- CMake 3.25 或更新版本
+- Xcode Command Line Tools，以及支持 C++20 / Objective-C++20 的 Apple Clang
+- Homebrew 软件包：`molten-vk`、`vulkan-headers` 和提供 `glslc` 的 `shaderc`
+
+使用以下命令安装 Vulkan 工具链：
+
+```sh
+brew install cmake molten-vk vulkan-headers shaderc
+```
+
+GLFW Cocoa 源码与 `vk_window_lib` 随仓库放在 `deps/` 中，配置项目时不会下载依赖。CMake 会在标准 Homebrew 前缀 `/opt/homebrew` 和 `/usr/local` 下查找 Vulkan 头文件与 MoltenVK。
+
+## 配置和构建
+
+请在仓库根目录运行：
+
+```sh
+cmake --preset macos
+cmake --build --preset macos
+```
+
+配置预设将构建目录设为 `build/macos`。可执行文件输出到 `target/owl_monitor`：
+
+```sh
+./target/owl_monitor
+```
+
+默认配置会启用现有单元测试和输入测试。运行命令如下：
+
+```sh
+ctest --test-dir build/macos --output-on-failure
+```
+
+若要配置时不生成这些目标，请使用单独的构建目录：
+
+```sh
+cmake -S . -B build/app-only -DOWL_BUILD_TESTS=OFF
+cmake --build build/app-only
+```
+
+`OWL_BUILD_GPU_TESTS` 是可选开关，用于启用 GPU 回读冒烟测试。它需要可用的 macOS 图形会话和 Vulkan 运行环境：
+
+```sh
+cmake -S . -B build/gpu-tests -DOWL_BUILD_GPU_TESTS=ON
+cmake --build build/gpu-tests
+ctest --test-dir build/gpu-tests --output-on-failure
+```
+
+## 构建选项与产物
+
+| CMake 选项 | 默认值 | 作用 |
+| --- | --- | --- |
+| `OWL_BUILD_TESTS` | `ON` | 构建并注册现有单元测试与输入测试。 |
+| `OWL_BUILD_GPU_TESTS` | `OFF` | 添加 GPU 回读冒烟测试。 |
+
+应用由 `owl_monitor` 可执行文件、`owl_monitor_app` 静态目标和 `vk_window_lib::vk_window_lib` 组成。构建时由 `glslc` 将着色器编译为 SPIR-V，应用运行时不编译着色器。构建产物统一写入仓库的 `target/` 目录。
+
+## 打包应用和 DMG
+
+打包脚本会创建 `dist/OwlMonitor.app`；不带 `--app` 参数时还会创建 `dist/OwlMonitor.dmg`。如果 `dist/OwlMonitor.zip` 已存在，两种命令都会用新应用包更新归档：
+
+```sh
+./scripts/package_dmg.sh --app
+./scripts/package_dmg.sh
+```
+
+脚本使用 Homebrew 提供的 MoltenVK 库。未设置 `CODESIGN_IDENTITY` 时会使用临时签名。若要使用 Developer ID 身份签名，请在打包命令中设置该值：
+
+```sh
+CODESIGN_IDENTITY="Developer ID Application: Your Name (TEAMID)" ./scripts/package_dmg.sh
+```
+
+应用版本取自最近的 Git 标签（`v0.2.3` 会变为 `0.2.3`）。没有标签时，可执行文件显示 `dev`，`.app` 元数据使用 `1.0`。发布构建与上传遵循 [`AGENTS.md`](../AGENTS.md) 中的项目发布规则。GitHub Actions 会为带标签的发布构建并打包。
+
+## 故障排查
+
+| 现象 | 检查方式 |
+| --- | --- |
+| CMake 找不到 Vulkan 头文件 | 确认已安装 `vulkan-headers`，且 Homebrew 前缀为 `/opt/homebrew` 或 `/usr/local`。 |
+| CMake 找不到 `glslc` | 安装 `shaderc`，并确认 Homebrew 的 `bin` 目录位于 `PATH` 中。 |
+| CMake 找不到 MoltenVK | 安装 `molten-vk`；支持的发现变量和路径见 `deps/vk_window_lib/cmake/MoltenVK.cmake`。 |
+| 构建使用旧的依赖路径 | 删除受影响的构建目录，然后重新配置。 |
+| 应用因 MoltenVK 无法启动 | 重新运行 `brew install molten-vk`，并使用打包脚本制作包含所需库的 `.app`。 |
+| GPU 测试无法创建窗口 | 在已登录的 macOS 图形会话中运行，并确认 Vulkan / MoltenVK 运行环境可用。 |
+
+依赖快照和更新说明见 [`docs/VENDORED.md`](VENDORED.md)。绘制生命周期、坐标、文字缓存规则和错误行为见[应用 API](API.md)及 [`vk_window_lib` API](../deps/vk_window_lib/docs/API.md)。

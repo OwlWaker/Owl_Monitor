@@ -9,7 +9,6 @@
 #include <GLFW/glfw3.h>
 #include <GLFW/glfw3native.h>
 
-#include "image.hpp"
 #include "window.hpp"
 
 namespace vk_window_lib
@@ -23,16 +22,22 @@ static int ToGlfwBool(bool value)
 
 void Window::RequestClose()
 {
+    impl_->runtime.RequireMainThread();
     impl_->events.RequestClose();
 }
 bool Window::PollEvent(WindowEvent& event)
 {
+    impl_->runtime.RequireMainThread();
     return impl_->events.PollEvent(event);
 }
 
 std::optional<WindowEvent> Window::PollEvent()
 {
-    return impl_->events.PollEvent();
+    WindowEvent event;
+
+    if (!PollEvent(event)) return std::nullopt;
+
+    return event;
 }
 
 std::u32string_view Window::GetTextInput() const
@@ -181,17 +186,22 @@ void Window::Impl::ApplySizeLimits(const WindowSizeLimits& limits)
 
 void Window::Impl::Show(bool activate)
 {
-    if (activate && CallWindowApi("glfwGetWindowAttrib", &glfwGetWindowAttrib, window.get(), GLFW_ICONIFIED))
-    {
-        CallWindowApi("glfwRestoreWindow", &glfwRestoreWindow, window.get());
-    }
+    if (activate && owner_.IsMinimized()) CallWindowApi("glfwRestoreWindow", &glfwRestoreWindow, window.get());
+
     // Temporarily override GLFW's FOCUS_ON_SHOW so Show(false) does not steal focus.
     const int previous_focus = CallWindowApi("glfwGetWindowAttrib", &glfwGetWindowAttrib, window.get(), GLFW_FOCUS_ON_SHOW);
-    CallWindowApi("glfwSetWindowAttrib", &glfwSetWindowAttrib, window.get(), GLFW_FOCUS_ON_SHOW, ToGlfwBool(activate));
-    CallWindowApi("glfwShowWindow", &glfwShowWindow, window.get());
+    try
+    {
+        CallWindowApi("glfwSetWindowAttrib", &glfwSetWindowAttrib, window.get(), GLFW_FOCUS_ON_SHOW, ToGlfwBool(activate));
+        CallWindowApi("glfwShowWindow", &glfwShowWindow, window.get());
+    }
+    catch (...)
+    {
+        glfwSetWindowAttrib(window.get(), GLFW_FOCUS_ON_SHOW, previous_focus);
+        (void)glfwGetError(nullptr);
+        throw;
+    }
     CallWindowApi("glfwSetWindowAttrib", &glfwSetWindowAttrib, window.get(), GLFW_FOCUS_ON_SHOW, previous_focus);
-
-    if (activate) CallWindowApi("glfwFocusWindow", &glfwFocusWindow, window.get());
 }
 
 void Window::Impl::RequireWindowed() const
@@ -206,10 +216,15 @@ bool Window::Impl::IsResizable() const
 
 void Window::Impl::ApplyBackdrop(const WindowBackdropOptions& options)
 {
-    backdrop_.reset();
-    backdrop_options_ = options;
+    std::unique_ptr<void, BackdropRelease> next;
+    if (options.material != BackdropMaterial::None)
+    {
+        next.reset(CreateWindowBackdrop(GetCheckedNativeWindow(), options));
 
-    if (options.material != BackdropMaterial::None) backdrop_.reset(CreateWindowBackdrop(GetCheckedNativeWindow(), options));
+        if (!next) throw Error("Cannot create the window backdrop");
+    }
+    backdrop_ = std::move(next);
+    backdrop_options_ = options;
 }
 
 bool Window::Impl::IsFullscreen() const
@@ -231,7 +246,7 @@ bool Window::IsVisible() const
 }
 bool Window::IsPresentable() const
 {
-    return IsVisible() && !CallWindowApi("glfwGetWindowAttrib", &glfwGetWindowAttrib, impl_->window.get(), GLFW_ICONIFIED);
+    return IsVisible() && !IsMinimized();
 }
 bool Window::IsHovered() const
 {
@@ -528,12 +543,6 @@ Texture Window::CreateTexture(PixelSize size, std::span<const std::uint8_t> rgba
     return impl_->renderer.CreateTexture(size, rgba8, options);
 }
 
-Texture Window::CreateTextureFromImage(CGImage* image, PixelSize size, TextureOptions options)
-{
-    impl_->renderer.RequireIdle("CreateTextureFromImage");
-    return CreateTexture(size, DecodeNativeImage(image, size), options);
-}
-
 Texture Window::LoadTexture(std::string_view path, TextureOptions options)
 {
     impl_->renderer.RequireIdle("LoadTexture");
@@ -567,42 +576,6 @@ void Window::CacheText(std::string_view text, float font_size)
 {
     impl_->SynchronizeScale("CacheText").CacheText(text, font_size);
 }
-void Window::DrawRect(Rect rect, Color fill, Color border, float thickness)
-{
-    impl_->renderer.DrawRect(LogicalRect{rect}, fill, border, thickness);
-}
-void Window::DrawRoundedRect(Rect rect, float radius, Color fill, Color border, float thickness)
-{
-    impl_->renderer.DrawRoundedRect(LogicalRect{rect}, radius, fill, border, thickness);
-}
-void Window::DrawCircle(Point center, float radius, Color color)
-{
-    impl_->renderer.DrawCircle(LogicalPoint{center}, radius, color);
-}
-void Window::DrawCircleOutline(Point center, float radius, Color color, float thickness)
-{
-    impl_->renderer.DrawCircleOutline(LogicalPoint{center}, radius, color, thickness);
-}
-void Window::DrawTriangle(Point a, Point b, Point c, Color color)
-{
-    impl_->renderer.DrawTriangle(LogicalPoint{a}, LogicalPoint{b}, LogicalPoint{c}, color);
-}
-void Window::DrawLine(Point from, Point to, Color color, float thickness)
-{
-    impl_->renderer.DrawLine(LogicalPoint{from}, LogicalPoint{to}, color, thickness);
-}
-void Window::DrawText(Rect rect, std::string_view text, Color color, float font_size, TextAlign align, float line_spacing)
-{
-    impl_->renderer.DrawText(LogicalRect{rect}, text, color, font_size, align, line_spacing);
-}
-void Window::DrawTexture(Rect destination, const Texture& texture, float rotation, bool nearest, Color tint)
-{
-    impl_->renderer.DrawTexture(LogicalRect{destination}, texture, std::nullopt, rotation, nearest, tint);
-}
-void Window::DrawTexture(Rect destination, const Texture& texture, Rect source, float rotation, bool nearest, Color tint)
-{
-    impl_->renderer.DrawTexture(LogicalRect{destination}, texture, source, rotation, nearest, tint);
-}
 void Window::PushTransform(const Transform2D& transform)
 {
     impl_->renderer.PushTransform(transform);
@@ -619,10 +592,6 @@ Transform2D Window::GetTransform() const
 {
     return impl_->renderer.GetTransform();
 }
-void Window::SetScissor(Rect rect)
-{
-    impl_->renderer.SetScissor(LogicalRect{rect});
-}
 void Window::PushScissor(Rect rect)
 {
     impl_->renderer.PushScissor(LogicalRect{rect});
@@ -634,30 +603,6 @@ void Window::PopScissor()
 void Window::ClearScissor()
 {
     impl_->renderer.ClearScissor();
-}
-void Window::ClearRect(Rect rect)
-{
-    impl_->renderer.ClearRect(LogicalRect{rect});
-}
-void Window::DrawRoundedRect(Rect rect, CornerRadii radii, Color fill, Color border, float thickness)
-{
-    impl_->renderer.DrawRoundedRect(LogicalRect{rect}, radii, fill, border, thickness);
-}
-void Window::DrawRoundedOutline(Rect rect, float radius, Color color, float thickness)
-{
-    impl_->renderer.DrawRoundedOutline(LogicalRect{rect}, radius, color, thickness);
-}
-void Window::DrawRoundedOutline(Rect rect, CornerRadii radii, Color color, float thickness)
-{
-    impl_->renderer.DrawRoundedOutline(LogicalRect{rect}, radii, color, thickness);
-}
-void Window::DrawShadow(Rect rect, float radius, Color color, float spread)
-{
-    impl_->renderer.DrawShadow(LogicalRect{rect}, radius, color, spread);
-}
-void Window::DrawShadow(Rect rect, CornerRadii radii, Color color, float spread)
-{
-    impl_->renderer.DrawShadow(LogicalRect{rect}, radii, color, spread);
 }
 void Window::RemoveTextCache(std::string_view text, float font_size)
 {

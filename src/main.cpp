@@ -4,7 +4,6 @@
 #include <optional>
 
 #include <vk_window_lib/application.hpp>
-
 #include "owl_monitor.hpp"
 
 int main()
@@ -18,14 +17,7 @@ int main()
         TaskManager task_manager(window);
 
         const auto draw = [&](UiFrame ui) {
-            try
-            {
-                task_manager.DrawFrame(ui);
-            }
-            catch (const std::exception& error)
-            {
-                std::fprintf(stderr, "[ERROR] Frame failed: %s\n", error.what());
-            }
+            task_manager.DrawFrame(ui);
         };
 
         task_manager.Resize(window.GetSize());
@@ -57,7 +49,6 @@ int main()
                 switch (event.type)
                 {
                 case WindowEventType::MousePress:
-
                     if (event.button == MouseButton::Left) click = event.position;
 
                     break;
@@ -65,7 +56,6 @@ int main()
                 case WindowEventType::FocusLost: click.reset(); break;
 
                 case WindowEventType::Resized:
-
                     need_redraw |= task_manager.Resize(event.size);
                     break;
 
