@@ -81,6 +81,23 @@ CODESIGN_IDENTITY="Developer ID Application: Your Name (TEAMID)" ./scripts/packa
 
 The app version comes from the latest Git tag (`v0.2.3` becomes `0.2.3`). Without a tag, the executable displays `dev` while the `.app` metadata uses `1.0`. Release builds and uploads follow the project release instructions in [`AGENTS.md`](../AGENTS.md). The GitHub Actions workflow builds and packages tagged releases.
 
+## Publish a release
+
+Install and sign in to GitHub CLI once:
+
+```sh
+brew install gh
+gh auth login
+```
+
+From a clean working tree with the intended version tag pointing at `HEAD`, run:
+
+```sh
+./scripts/release.sh v2.1.0
+```
+
+The script configures and builds the tagged commit, packages the app and DMG, checks that the app version matches the tag, verifies the local DMG, pushes the current branch and tag, and waits for the existing GitHub Actions release checks. After they pass, it creates or updates the GitHub Release with the locally verified DMG, downloads the uploaded file, and compares SHA-256 hashes. The existing Actions workflow runs the project's registered tests; the release script does not run them locally.
+
 ## Troubleshooting
 
 | Symptom | Check |
@@ -178,6 +195,23 @@ CODESIGN_IDENTITY="Developer ID Application: Your Name (TEAMID)" ./scripts/packa
 ```
 
 应用版本取自最近的 Git 标签（`v0.2.3` 会变为 `0.2.3`）。没有标签时，可执行文件显示 `dev`，`.app` 元数据使用 `1.0`。发布构建与上传遵循 [`AGENTS.md`](../AGENTS.md) 中的项目发布规则。GitHub Actions 会为带标签的发布构建并打包。
+
+## 发布版本
+
+首次使用时安装并登录 GitHub CLI：
+
+```sh
+brew install gh
+gh auth login
+```
+
+在工作区干净、目标版本标签指向当前 `HEAD` 时运行：
+
+```sh
+./scripts/release.sh v2.1.0
+```
+
+脚本会配置并构建带标签的提交，打包应用和 DMG，确认应用版本与标签一致，校验本地 DMG，推送当前分支和标签，并等待现有 GitHub Actions 发布检查完成。检查通过后，脚本会用本地已校验的 DMG 创建或更新 GitHub Release，再下载线上附件并比较 SHA-256。现有 Actions 工作流会运行项目已注册的测试；发布脚本不会在本地运行测试。
 
 ## 故障排查
 
