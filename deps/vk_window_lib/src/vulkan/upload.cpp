@@ -29,7 +29,7 @@ void VulkanSharedResources::InitializeUploads()
     VkCommandPoolCreateInfo pool_ci{};
     pool_ci.sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO;
     pool_ci.flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT;
-    pool_ci.queueFamilyIndex = device_resources->GetHandles().queue_family;
+    pool_ci.queueFamilyIndex = device_resources->GetSharedQueueFamily();
     Check(vkCreateCommandPool(device, &pool_ci, nullptr, upload_pool.Put()), "Cannot create the upload command pool");
     uploads.Initialize(device, upload_pool);
 }
@@ -386,7 +386,7 @@ void UploadContext::Submit(DeviceResources& device, bool restart)
     const char* operation = "Cannot reset the upload fence";
     if (result == VK_SUCCESS)
     {
-        result = vkQueueSubmit(device.GetHandles().queue, 1, &submit, current_.upload_fence);
+        result = vkQueueSubmit(device.GetSharedQueue(), 1, &submit, current_.upload_fence);
         operation = "Cannot submit the texture upload";
     }
     if (result != VK_SUCCESS)

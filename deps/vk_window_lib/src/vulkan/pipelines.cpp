@@ -248,12 +248,6 @@ bool PipelineResources::IsReady() const noexcept
     return bool(texture_pipeline_);
 }
 
-PipelineSet PipelineResources::GetPipelines() const noexcept
-{
-    return {render_pass_.Get(),    shape_layout_.Get(),  font_layout_.Get(),     coverage_pipeline_.Get(),
-            shape_pipeline_.Get(), font_pipeline_.Get(), texture_pipeline_.Get()};
-}
-
 void PipelineResources::BindDevice(VkDevice parent)
 {
     render_pass_.SetDeleter({parent});

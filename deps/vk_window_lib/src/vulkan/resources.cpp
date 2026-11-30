@@ -230,23 +230,23 @@ static std::shared_ptr<VulkanTexture> CreateTextureImage(VulkanSharedResources& 
     return texture;
 }
 
-static DescriptorSetOwner AllocateSampledImageDescriptor(VulkanSharedResources& s, VkImageView view, VkSampler linear_sampler,
-                                                         VkSampler nearest_sampler, std::shared_ptr<DescriptorPoolOwner>& pool_owner)
+static DescriptorSetOwner AllocateSampledImageDescriptor(DeviceResources& resources, VkImageView view,
+                                                         std::shared_ptr<DescriptorPoolOwner>& pool_owner)
 {
-    const VkDevice device = s.device_resources->GetDevice();
-    pool_owner = s.device_resources->RetainDescriptorPool();
+    const VkDevice device = resources.GetDevice();
+    pool_owner = resources.RetainDescriptorPool();
     VkDescriptorSetAllocateInfo set_ai{};
     set_ai.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
     set_ai.descriptorPool = pool_owner->Get();
     set_ai.descriptorSetCount = 1;
-    const VkDescriptorSetLayout font_set_layout = s.device_resources->GetHandles().font_set_layout;
+    const VkDescriptorSetLayout font_set_layout = resources.GetFontSetLayout();
     set_ai.pSetLayouts = &font_set_layout;
     DescriptorSetOwner set;
     VkResult set_result = vkAllocateDescriptorSets(device, &set_ai, set.Put());
     if (set_result == VK_ERROR_OUT_OF_POOL_MEMORY || set_result == VK_ERROR_FRAGMENTED_POOL)
     {
-        s.device_resources->GrowDescriptorPool();
-        pool_owner = s.device_resources->RetainDescriptorPool();
+        resources.GrowDescriptorPool();
+        pool_owner = resources.RetainDescriptorPool();
         set_ai.descriptorPool = pool_owner->Get();
         set_result = vkAllocateDescriptorSets(device, &set_ai, set.Put());
     }
@@ -255,10 +255,10 @@ static DescriptorSetOwner AllocateSampledImageDescriptor(VulkanSharedResources& 
     set.SetDeleter({device, set_ai.descriptorPool});
 
     VkDescriptorImageInfo image_infos[2]{};
-    image_infos[0].sampler = linear_sampler;
+    image_infos[0].sampler = resources.GetLinearSampler();
     image_infos[0].imageView = view;
     image_infos[0].imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-    image_infos[1].sampler = nearest_sampler;
+    image_infos[1].sampler = resources.GetNearestSampler();
     image_infos[1].imageView = view;
     image_infos[1].imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
 
@@ -286,9 +286,7 @@ try
 {
     backend.uploads.RequireUsable();
     auto texture = CreateTextureImage(backend, size, VK_FORMAT_R8_UNORM, 1);
-    const auto handles = backend.device_resources->GetHandles();
-    texture->set =
-        AllocateSampledImageDescriptor(backend, texture->attachment.view, handles.atlas_sampler, handles.nearest_sampler, texture->pool_owner);
+    texture->set = AllocateSampledImageDescriptor(*backend.device_resources, texture->attachment.view, texture->pool_owner);
     return texture;
 }
 catch (const VulkanError& error)
@@ -315,8 +313,7 @@ try
     }
 
     auto texture = CreateTextureImage(*this, size, VK_FORMAT_R8G8B8A8_SRGB, 4, mip_levels);
-    texture->set = AllocateSampledImageDescriptor(*this, texture->attachment.view, device_resources->GetHandles().atlas_sampler,
-                                                  device_resources->GetHandles().nearest_sampler, texture->pool_owner);
+    texture->set = AllocateSampledImageDescriptor(*device_resources, texture->attachment.view, texture->pool_owner);
 
     try
     {

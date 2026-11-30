@@ -46,7 +46,7 @@ The public API includes:
 - Headers under `include/vk_window_lib/`.
 - The `vk_window_lib::vk_window_lib` target exported through CMake.
 
-Files under `src/`, including `src/vulkan/validation.hpp` and `src/vulkan/test_hooks.hpp`, are internal implementation details.
+Files under `src/` are internal implementation details.
 
 ## Threading and Error Contracts
 
@@ -72,7 +72,7 @@ Before each release, check:
 - [ ] Read the capabilities and usage conventions in `CHANGELOG.md`.
 - [ ] Search public headers for `VK_WINDOW_LIB_DEPRECATED`.
 - [ ] Confirm that device-loss paths use only `GraphicsDeviceStatus` and `IsUsable()`, and do not rely on migrating the old device.
-- [ ] Recompile and run your own GPU readback or screenshot tests.
+- [ ] Recompile and check your application’s rendered output.
 - [ ] For multi-window programs, check that the event queue is cleared on every iteration and that its capacity is sufficient.
 
 ---
@@ -125,7 +125,7 @@ void OldFunction();
 - `include/vk_window_lib/` 下的头文件。
 - 通过 CMake 导出的 `vk_window_lib::vk_window_lib` 目标。
 
-`src/` 下的文件是内部实现细节，包括 `src/vulkan/validation.hpp` 和 `src/vulkan/test_hooks.hpp`。
+`src/` 下的文件是内部实现细节。
 
 ### 线程与错误契约
 
@@ -151,5 +151,5 @@ void OldFunction();
 - [ ] 阅读 `CHANGELOG.md` 的能力和约定。
 - [ ] 搜索公开头文件中的 `VK_WINDOW_LIB_DEPRECATED`。
 - [ ] 确认设备丢失路径只使用 `GraphicsDeviceStatus` 和 `IsUsable()`，不依赖旧设备迁移。
-- [ ] 重新编译并运行自己的 GPU 回读或截图测试。
+- [ ] 重新编译并检查应用的绘制结果。
 - [ ] 多窗口程序检查事件队列是否每轮清空，容量是否足够。

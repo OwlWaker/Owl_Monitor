@@ -12,7 +12,7 @@ After reading it you will be able to:
 - Draw primitives, text, and images, and handle keyboard and mouse input;
 - Quickly locate the cause when you hit a common error.
 
-The complete interface, resource, and error rules still follow the [API documentation](API.md). For build options, tests, and the validation layer, see [Building and Installing](BUILDING.md).
+The complete interface, resource, and error rules still follow the [API documentation](API.md). For build options and the validation layer, see [Building and Installing](BUILDING.md).
 
 ## Concepts at a Glance
 
@@ -556,7 +556,7 @@ For more interface-level issues, see [API documentation: Common Issues Quick Ref
 
 - To see a complete application directly: read [examples/main.cpp](../examples/main.cpp) and [examples/view.hpp](../examples/view.hpp).
 - To look up the exact behavior of a function: read the [API documentation](API.md).
-- To run tests, enable the validation layer, format, or install: read [Building and Installing](BUILDING.md).
+- To enable the validation layer, format, or install: read [Building and Installing](BUILDING.md).
 - To learn about versions, compatibility, and threading contracts: read [Versioning and Compatibility Policy](COMPATIBILITY.md).
 - Read the [changelog](../CHANGELOG.md) for release notes.
 
@@ -576,7 +576,7 @@ For more interface-level issues, see [API documentation: Common Issues Quick Ref
 - 绘制图元、文字和图片，并处理键盘与鼠标输入；
 - 在遇到常见错误时快速定位原因。
 
-完整的接口、资源和错误规则仍以 [API 文档](API.md) 为准。构建选项、测试和 validation 见 [构建与安装](BUILDING.md)。
+完整的接口、资源和错误规则仍以 [API 文档](API.md) 为准。构建选项和 validation 见 [构建与安装](BUILDING.md)。
 
 ### 先认识这些概念
 
@@ -1120,6 +1120,6 @@ while (running && application.PollEvents())
 
 - 想直接看完整应用：阅读 [examples/main.cpp](../examples/main.cpp) 和 [examples/view.hpp](../examples/view.hpp)。
 - 想查某个函数的精确行为：阅读 [API 文档](API.md)。
-- 想运行测试、启用 validation layer、格式化或安装：阅读 [构建与安装](BUILDING.md)。
+- 想启用 validation layer、格式化或安装：阅读 [构建与安装](BUILDING.md)。
 - 想了解版本、兼容和线程契约：阅读 [版本与兼容策略](COMPATIBILITY.md)。
 - 各次发布的变更见[更新日志](../CHANGELOG.md)。

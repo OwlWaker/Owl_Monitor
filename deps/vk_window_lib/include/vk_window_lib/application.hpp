@@ -329,7 +329,7 @@ class Window
     /// @note EXIF orientation is applied automatically; the returned size and pixels are in display orientation.
     /// @exception Error The file cannot be read or decoded, or texture creation failed.
     Texture LoadTexture(std::string_view path, TextureOptions options = {});
-    /// @brief Decodes an image in the background, then uploads it as a texture on the calling thread.
+    /// @brief Starts background image decoding. Pass the destination device when taking the result.
     TextureLoadTask LoadTextureAsync(std::string path, TextureOptions options = {});
     /// @brief Prepares, outside a frame, the code points, layout glyphs, and horizontal subpixel phase for a whole UTF-8 text run.
     /// @param text The complete text that will be drawn.

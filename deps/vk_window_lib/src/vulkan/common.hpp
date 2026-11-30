@@ -235,15 +235,6 @@ enum class ShapeMode : int32_t
     Line = 2,
 };
 
-/** @brief Carries local coordinates for distance evaluation plus target coordinates for rasterization. */
-struct ShapeVertex
-{
-    float local_x = 0.0f;
-    float local_y = 0.0f;
-    float screen_x = 0.0f;
-    float screen_y = 0.0f;
-};
-
 /** @brief Push constant block laid out to match the shape fragment shader. */
 struct ShapeUniform
 {
@@ -282,7 +273,6 @@ struct TextUniform
     Vec4 text_color;
 };
 
-static_assert(sizeof(ShapeVertex) == 4 * sizeof(float));
 static_assert(sizeof(CoverageUniform) == 64, "CoverageUniform must match the coverage.* push_constant blocks");
 static_assert(offsetof(CoverageUniform, color) == 48, "CoverageUniform::color offset");
 static_assert(offsetof(TextUniform, text_color) == 16, "TextUniform::text_color offset");

@@ -33,13 +33,18 @@ struct LogicalRect
     explicit constexpr LogicalRect(Rect rect) : value(rect) {}
 };
 
-/** @brief Tags a framebuffer physical pixel rectangle. */
-struct FramebufferRect
+/** @brief A framebuffer rectangle whose coordinates and edges are finite. */
+class FramebufferRect
 {
-    Rect value;
+  public:
+    explicit FramebufferRect(Rect rect);
+    Rect Get() const noexcept
+    {
+        return rect_;
+    }
 
-    /** @brief Tags a framebuffer physical pixel rectangle. */
-    explicit constexpr FramebufferRect(Rect rect) : value(rect) {}
+  private:
+    Rect rect_;
 };
 
 /** @brief Generates rectangle corners in top-left, top-right, bottom-right, bottom-left order. */

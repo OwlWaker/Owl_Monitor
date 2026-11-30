@@ -113,25 +113,16 @@ class Renderer
     void RecordText(Rect rect, std::string_view text, Color color, float font_size, TextAlign align, float line_spacing);
     /** @brief Validates the texture, source rectangle and rotation, then records the quad in target pixel space. */
     void RecordTexture(Rect destination, const Texture& texture, std::optional<Rect> source, float rotation, bool nearest, Color tint);
-    /** @brief Clips a target-pixel rectangle to the frame bounds and updates the current clipping state. */
-    void RecordScissor(FramebufferRect rect);
+    /** @brief Rounds a framebuffer rectangle and intersects it with the redraw region. */
+    PixelRegion ClipToFrame(FramebufferRect rect) const;
     /** @brief Clips a pixel region to the canvas and records a transparent clear. */
-    void RecordClear(Rect rect);
+    void RecordClear(FramebufferRect rect);
     /** @brief Verifies that a drawing frame is active when called. */
     void RequireActiveFrame() const;
     /** @brief Resets the active-frame flag and releases the commands it holds. */
     void FinishFrame() noexcept;
     /** @brief Restores the identity transform and removes all stack entries. */
     void ClearTransforms() noexcept;
-    /** @brief Saves the current transform and right-multiplies a local transform expressed in pixels. */
-    void PushPixelTransform(const Transform2D& transform);
-    /** @brief Restores the previously pushed pixel transform. */
-    void PopPixelTransform();
-    /** @brief Restores the default transform and the state used by the recording list. */
-    void ResetPixelTransform();
-    /** @brief Copies the current transform and clipping into the state used by commands about to be recorded. */
-    void SyncListState();
-
     /** @brief Rounds a logical font size to a valid integer pixel size at the current scale. */
     int ToPixelFontSize(float size) const;
 
@@ -144,7 +135,7 @@ class Renderer
     /** @brief Multiplies by the current display scale to obtain physical pixel coordinates. */
     Rect ToFramebuffer(LogicalRect rect) const;
     /** @brief Validates a logical rectangle and checks that the converted pixel coordinates remain representable. */
-    Rect ToFramebufferRegion(LogicalRect rect) const;
+    FramebufferRect ToFramebufferRegion(LogicalRect rect) const;
 
     /** @brief Loads the window's configured font on demand and creates the glyph atlas manager. */
     FontRenderer& GetFont();
@@ -161,8 +152,7 @@ class Renderer
     PixelSize frame_size_{};
     PixelRegion frame_region_{};
     PixelRegion frame_scissor_{};
-    /** @brief Stores already converted target-pixel rectangles for direct use when restoring. */
-    std::vector<Rect> scissor_stack_;
+    std::vector<PixelRegion> scissor_stack_;
     bool frame_active_ = false;
     float display_scale_ = 1.0f;
     FontRenderer* font_ = nullptr;

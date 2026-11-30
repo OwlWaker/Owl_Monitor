@@ -22,25 +22,6 @@ struct QueueLease
     }
 };
 
-/** @brief A borrowed snapshot of Vulkan handles. Use RetainDescriptorPool when the pool lifetime must be retained. */
-struct DeviceHandles
-{
-    /** @brief Vulkan instance used for surface presentation and physical device enumeration. */
-    VkInstance instance = VK_NULL_HANDLE;
-    /** @brief Queue shared by graphics, upload, and window presentation. */
-    VkQueue queue = VK_NULL_HANDLE;
-    /** @brief Index of the queue family that supports both graphics and presentation. */
-    uint32_t queue_family = 0;
-    /** @brief Layout used by the atlas and shared texture sampling descriptor sets. */
-    VkDescriptorSetLayout font_set_layout = VK_NULL_HANDLE;
-    /** @brief Linear sampler used for glyph coverage and textures. */
-    VkSampler atlas_sampler = VK_NULL_HANDLE;
-    /** @brief Nearest-neighbor sampler used for textures that require a pixelated look. */
-    VkSampler nearest_sampler = VK_NULL_HANDLE;
-    /** @brief Pool currently allocating sampling descriptors. */
-    VkDescriptorPool descriptor_pool = VK_NULL_HANDLE;
-};
-
 /** @brief Owns the Vulkan instance, device, and atlas sampling resources. */
 struct DeviceResources
 {
@@ -71,8 +52,30 @@ struct DeviceResources
     /** @brief Queries whether the device has reported VK_ERROR_DEVICE_LOST. */
     bool IsLost() const noexcept;
 
-    /** @brief Borrows the current Vulkan handle values without extending their resource lifetime. */
-    DeviceHandles GetHandles() const noexcept;
+    VkInstance GetInstance() const noexcept
+    {
+        return instance_.Get();
+    }
+    VkQueue GetSharedQueue() const noexcept
+    {
+        return queue_;
+    }
+    uint32_t GetSharedQueueFamily() const noexcept
+    {
+        return queue_family_;
+    }
+    VkDescriptorSetLayout GetFontSetLayout() const noexcept
+    {
+        return font_set_layout_.Get();
+    }
+    VkSampler GetLinearSampler() const noexcept
+    {
+        return atlas_sampler_.Get();
+    }
+    VkSampler GetNearestSampler() const noexcept
+    {
+        return nearest_sampler_.Get();
+    }
 
     /** @brief Borrows the logical device handle. */
     VkDevice GetDevice() const noexcept;

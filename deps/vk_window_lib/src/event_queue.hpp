@@ -18,12 +18,6 @@ class EventQueue
     void Push(const WindowEvent& event);
     /** @brief Removes the front event; returns false when the queue is empty. */
     bool Pop(WindowEvent& event);
-    /** @brief Returns whether the queue is empty. */
-    bool Empty() const noexcept;
-    /** @brief Returns the number of events currently queued. */
-    std::size_t Size() const noexcept;
-    /** @brief Returns the queue capacity. */
-    std::size_t Capacity() const noexcept;
     /** @brief Returns the number of events dropped because of the capacity limit. */
     std::size_t DroppedCount() const noexcept;
 

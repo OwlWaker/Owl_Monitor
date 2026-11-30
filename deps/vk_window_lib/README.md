@@ -31,7 +31,7 @@ These trade-offs mean VK Window Lib does not chase an out-of-the-box widget ecos
 | Understanding design trade-offs | [Design Philosophy](#design-philosophy) in this document |
 | Running the example quickly | [Quick Start](#quick-start) in this document |
 | Complete interfaces, resources, and error rules | [API Documentation](docs/API.md) |
-| Build options, tests, validation, formatting, and installation | [Building and Installing](docs/BUILDING.md) |
+| Build options, debugging, formatting, and installation | [Building and Installing](docs/BUILDING.md) |
 | Single-window drawing and input | [API Documentation: Drawing Lifecycle](docs/API.md#drawing-lifecycle) |
 | Displaying images | [API Documentation: Textures](docs/API.md#textures) |
 | Sharing resources across multiple windows | [API Documentation: Graphics Device](docs/API.md#graphics-device) and [Input, Events, and Multiple Windows](docs/API.md#input-events-and-multiple-windows) |
@@ -164,7 +164,7 @@ When an image already exists, use `window.RedrawRegion(rect, background)` to cle
 
 ## Build
 
-For complete environment preparation, build options, local debugging, tests, validation, formatting, and installation integration, see [Building and Installing](docs/BUILDING.md).
+For complete environment preparation, build options, local debugging, validation, formatting, and installation integration, see [Building and Installing](docs/BUILDING.md).
 
 ### Build the Library
 
@@ -226,7 +226,7 @@ VK Window Lib 希望做一层薄而可控的 macOS 2D 绘制基础层：把窗�
 | 了解设计取舍 | 本文[设计理念](#设计理念) |
 | 快速跑通示例 | 本文[快速开始](#快速开始) |
 | 完整接口、资源和错误规则 | [API 文档](docs/API.md) |
-| 构建选项、测试、validation、格式化和安装 | [构建与安装](docs/BUILDING.md) |
+| 构建选项、调试、格式化和安装 | [构建与安装](docs/BUILDING.md) |
 | 单窗口绘图和输入 | [API 文档：绘制生命周期](docs/API.md#绘制生命周期) |
 | 显示图片 | [API 文档：纹理](docs/API.md#纹理) |
 | 多个窗口共享资源 | [API 文档：图形设备](docs/API.md#图形设备) 和 [输入、事件与多窗口](docs/API.md#输入事件与多窗口) |
@@ -359,7 +359,7 @@ cmake --build build
 
 ### 构建
 
-完整的环境准备、构建选项、本地调试、测试、validation、格式化和安装接入见 [构建与安装](docs/BUILDING.md)。
+完整的环境准备、构建选项、本地调试、validation、格式化和安装接入见 [构建与安装](docs/BUILDING.md)。
 
 #### 构建库
 

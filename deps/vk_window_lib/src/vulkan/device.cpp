@@ -1,6 +1,5 @@
 #include <algorithm>
 #include <array>
-#include <atomic>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -21,18 +20,9 @@
 #include "vulkan/device.hpp"
 #include "vulkan/image.hpp"
 #include "vulkan/resources.hpp"
-#include "vulkan/test_hooks.hpp"
-#include "vulkan/validation.hpp"
 
 namespace vk_window_lib
 {
-static std::atomic<std::uint64_t> validation_error_count{0};
-
-std::uint64_t GetValidationErrorCount() noexcept
-{
-    return validation_error_count.load(std::memory_order_relaxed);
-}
-
 static bool ValidationRequested()
 {
     const char* value = std::getenv("VK_WINDOW_LIB_VALIDATION");
@@ -42,8 +32,6 @@ static bool ValidationRequested()
 static VKAPI_ATTR VkBool32 VKAPI_CALL DebugMessageCallback(VkDebugUtilsMessageSeverityFlagBitsEXT severity, VkDebugUtilsMessageTypeFlagsEXT,
                                                            const VkDebugUtilsMessengerCallbackDataEXT* data, void*)
 {
-    if (severity & VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT) validation_error_count.fetch_add(1, std::memory_order_relaxed);
-
     const char* label = "warning";
 
     if (severity & VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT) label = "error";
@@ -250,15 +238,6 @@ void DeviceResources::ReleaseQueue(const QueueLease& lease) noexcept
     if (lease.slot < 0 || static_cast<std::size_t>(lease.slot) >= queue_slots_.size()) return;
 
     queue_slots_[static_cast<std::size_t>(lease.slot)].leased = false;
-}
-
-DeviceHandles DeviceResources::GetHandles() const noexcept
-{
-    VkDescriptorPool descriptor_pool = VK_NULL_HANDLE;
-
-    if (descriptor_pool_) descriptor_pool = descriptor_pool_->Get();
-
-    return {instance_.Get(), queue_, queue_family_, font_set_layout_.Get(), atlas_sampler_.Get(), nearest_sampler_.Get(), descriptor_pool};
 }
 
 VkDevice DeviceResources::GetDevice() const noexcept
@@ -637,10 +616,5 @@ std::uint64_t GraphicsDevice::GetGeneration() const noexcept
     if (!shared_) return 0;
 
     return shared_->generation;
-}
-
-void DebugMarkDeviceLost(const GraphicsDevice& device)
-{
-    if (device.shared_) device.shared_->device_resources->MarkLost();
 }
 }

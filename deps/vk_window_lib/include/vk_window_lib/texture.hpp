@@ -16,6 +16,7 @@ struct VulkanTexture;
 class GraphicsDevice;
 class Renderer;
 class TextureLoadTask;
+class Window;
 
 /** @brief Shared-ownership GPU texture handle. Copies do not copy pixels; GPU resources are reclaimed when the last handle is destroyed or Reset. */
 class Texture
@@ -48,7 +49,6 @@ class Texture
   private:
     friend class GraphicsDevice;
     friend class Renderer;
-    class TextureLoadTask;
 
     /** @brief Constructs a texture handle from a GraphicsDevice. */
     Texture(GraphicsDevice device, std::shared_ptr<VulkanTexture> resource) noexcept;
@@ -82,12 +82,13 @@ class TextureLoadTask
 
   private:
     friend class GraphicsDevice;
+    friend class Window;
     struct Impl;
 
-    explicit TextureLoadTask(std::shared_ptr<Impl> impl) noexcept;
-    /** @brief Starts decoding in the background; called only by GraphicsDevice. */
+    explicit TextureLoadTask(std::unique_ptr<Impl> impl) noexcept;
+    /** @brief Starts decoding in the background without binding a device. */
     static TextureLoadTask Start(std::string path, TextureOptions options);
 
-    std::shared_ptr<Impl> impl_;
+    std::unique_ptr<Impl> impl_;
 };
 }

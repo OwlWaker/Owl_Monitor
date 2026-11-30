@@ -50,21 +50,6 @@ bool EventQueue::Pop(WindowEvent& event)
     return true;
 }
 
-bool EventQueue::Empty() const noexcept
-{
-    return events_.empty();
-}
-
-std::size_t EventQueue::Size() const noexcept
-{
-    return events_.size();
-}
-
-std::size_t EventQueue::Capacity() const noexcept
-{
-    return capacity_;
-}
-
 std::size_t EventQueue::DroppedCount() const noexcept
 {
     return dropped_;

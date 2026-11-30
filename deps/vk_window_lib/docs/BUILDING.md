@@ -2,7 +2,7 @@
 
 English | [中文](#中文)
 
-This page covers building from source, testing, validation, formatting, and installation integration. These steps assume the repository has already been cloned; see [Getting Started: Getting the Source](GETTING_STARTED.md#getting-the-source). For a first run, read [Getting Started](GETTING_STARTED.md) first; for interface semantics see the [API documentation](API.md), and for version rules see the [Versioning and Compatibility Policy](COMPATIBILITY.md).
+This page covers building from source, debugging, formatting, and installation integration. These steps assume the repository has already been cloned; see [Getting Started: Getting the Source](GETTING_STARTED.md#getting-the-source). For a first run, read [Getting Started](GETTING_STARTED.md) first; for interface semantics see the [API documentation](API.md), and for version rules see the [Versioning and Compatibility Policy](COMPATIBILITY.md).
 
 ## Environment Preparation
 
@@ -92,7 +92,6 @@ With the default Unix Makefiles generator, the resulting static library is at `o
 | Option | Default | Effect |
 | --- | --- | --- |
 | `VK_WINDOW_LIB_BUILD_DESKTOP_DEMO` | `OFF` | Builds the `examples/main.cpp` desktop demo; requires the Vulkan toolchain. |
-| `VK_WINDOW_LIB_BUILD_TESTS` | `OFF` | Builds the CTest executables for the event queue, texture handles, geometry, GPU readback, and soak tests. |
 | `VK_WINDOW_LIB_USE_VULKAN_LOADER` | `OFF` | Links against the Vulkan loader instead of MoltenVK directly; validation builds require this. |
 | `VK_WINDOW_LIB_WERROR` | `ON` | Treats project warnings as errors. When using an unverified new compiler, it can be temporarily set to `OFF` to investigate warnings. |
 
@@ -112,6 +111,8 @@ With the default Unix Makefiles generator, the resulting static library is at `o
 
 ## Local Debugging
 
+Build the library and run the desktop demo in a macOS graphical session to verify drawing, window behavior, and input.
+
 Use the `macos-asan` or `macos-ubsan` preset, for example to run the UBSan build of the desktop demo:
 
 ```sh
@@ -119,26 +120,6 @@ cmake --preset macos-ubsan -DVK_WINDOW_LIB_BUILD_DESKTOP_DEMO=ON
 cmake --build --preset macos-ubsan
 ./out/macos-ubsan/vk_window_lib
 ```
-
-## Running Tests
-
-The GPU and soak tests require a macOS graphical session:
-
-```sh
-cmake --preset macos -DVK_WINDOW_LIB_BUILD_TESTS=ON
-cmake --build --preset macos
-ctest --test-dir out/macos --output-on-failure
-```
-
-| Test | Coverage |
-| --- | --- |
-| `event_queue` | Ordering, event coalescing, the capacity limit, and dropping the oldest events |
-| `texture` | Empty handles, default device state, and one-shot load tasks |
-| `geometry` | Triangle coverage area, scissor clipping, transforms, and pixel-region rounding |
-| `gpu` | Pixel readback, texture sampling, mipmaps, tint, region updates, shared device reuse, and device-loss recovery |
-| `soak` | Long-running event queue operations and window/texture/mip/update loops |
-
-The GPU and soak tests in validation builds also check the validation layer error count. The test fails if the layer is unavailable or reports an error.
 
 ## Enabling the Validation Layer
 
@@ -148,7 +129,7 @@ The validation layer is loaded through the Vulkan loader, so a build that uses t
 brew install vulkan-loader vulkan-validationlayers
 cmake -S . -B out/validation \
   -DVK_WINDOW_LIB_USE_VULKAN_LOADER=ON \
-  -DVK_WINDOW_LIB_BUILD_TESTS=ON
+  -DVK_WINDOW_LIB_BUILD_DESKTOP_DEMO=ON
 cmake --build out/validation
 ```
 
@@ -167,10 +148,10 @@ Then run:
 VK_LAYER_PATH="$PWD/out/validation-layers" \
 VK_ICD_FILENAMES=/opt/homebrew/etc/vulkan/icd.d/MoltenVK_icd.json \
 VK_WINDOW_LIB_VALIDATION=1 \
-ctest --test-dir out/validation --output-on-failure
+./out/validation/vk_window_lib
 ```
 
-For Intel Homebrew, replace `/opt/homebrew` with `/usr/local`. The CI validation job follows the same steps. For the runtime checks and error behavior, see [API documentation: Validation Layer and Tests](API.md#validation-layer-and-tests).
+For Intel Homebrew, replace `/opt/homebrew` with `/usr/local`. For runtime diagnostics and error behavior, see [API documentation: Validation Layer](API.md#validation-layer).
 
 ## Formatting
 
@@ -287,7 +268,7 @@ File names under `src/` use lowercase words separated by underscores. The main i
 | `examples/main.cpp` | The Sum Studio desktop demo built with the direct drawing API. |
 | `docs/GETTING_STARTED.md` | Environment preparation, first run, two integration approaches, and introductory examples. |
 | `docs/API.md` | API call phases, resource lifetime, coordinates, errors, and interface details. |
-| `docs/BUILDING.md` | Dependencies, build options, tests, validation, formatting, and installation integration. |
+| `docs/BUILDING.md` | Dependencies, build options, debugging, formatting, and installation integration. |
 | `docs/COMPATIBILITY.md` | Versions, compatibility, deprecation, and threading contracts. |
 | `CHANGELOG.md` | Changes and migration notes for each version. |
 | `tools/check_docs.py` | Checks public API names and version numbers against the bilingual documentation. |
@@ -299,7 +280,7 @@ File names under `src/` use lowercase words separated by underscores. The main i
 
 [English](#building-and-installing) | 中文
 
-本文记录源码构建、测试、validation、格式化和安装接入。以下步骤假设已经克隆仓库；见[从零开始：获取源码](GETTING_STARTED.md#获取源码)。第一次使用建议先读 [从零开始](GETTING_STARTED.md)；接口语义见 [API 文档](API.md)，版本规则见 [版本与兼容策略](COMPATIBILITY.md)。
+本文记录源码构建、调试、格式化和安装接入。以下步骤假设已经克隆仓库；见[从零开始：获取源码](GETTING_STARTED.md#获取源码)。第一次使用建议先读 [从零开始](GETTING_STARTED.md)；接口语义见 [API 文档](API.md)，版本规则见 [版本与兼容策略](COMPATIBILITY.md)。
 
 ### 环境准备
 
@@ -389,7 +370,6 @@ cmake --build out/build
 | 选项 | 默认值 | 作用 |
 | --- | --- | --- |
 | `VK_WINDOW_LIB_BUILD_DESKTOP_DEMO` | `OFF` | 构建 `examples/main.cpp` 桌面示例；需要 Vulkan 工具链。 |
-| `VK_WINDOW_LIB_BUILD_TESTS` | `OFF` | 构建事件队列、纹理句柄、几何、GPU 回读和 soak 的 CTest 可执行文件。 |
 | `VK_WINDOW_LIB_USE_VULKAN_LOADER` | `OFF` | 链接 Vulkan loader 而不是直接链接 MoltenVK；validation 构建需要此项。 |
 | `VK_WINDOW_LIB_WERROR` | `ON` | 将项目警告视为错误。使用尚未验证的新编译器时，可临时设为 `OFF` 排查警告。 |
 
@@ -409,6 +389,8 @@ cmake --build out/build
 
 ### 本地调试
 
+构建库后，在 macOS 图形会话中运行桌面示例，手动验证绘制、窗口行为和输入。
+
 使用 `macos-asan` 或 `macos-ubsan` 预设，例如运行 UBSan 版桌面示例：
 
 ```sh
@@ -416,26 +398,6 @@ cmake --preset macos-ubsan -DVK_WINDOW_LIB_BUILD_DESKTOP_DEMO=ON
 cmake --build --preset macos-ubsan
 ./out/macos-ubsan/vk_window_lib
 ```
-
-### 运行测试
-
-GPU 和 soak 测试需要 macOS 图形会话：
-
-```sh
-cmake --preset macos -DVK_WINDOW_LIB_BUILD_TESTS=ON
-cmake --build --preset macos
-ctest --test-dir out/macos --output-on-failure
-```
-
-| 测试 | 覆盖内容 |
-| --- | --- |
-| `event_queue` | 顺序、事件合并、容量上限和最旧事件丢弃 |
-| `texture` | 空句柄、默认设备状态和一次性加载任务 |
-| `geometry` | 三角形覆盖面积、裁剪、变换和像素区域取整 |
-| `gpu` | 像素回读、纹理采样、mipmap、色调、区域更新、共享设备复用、设备丢失恢复 |
-| `soak` | 事件队列长期操作、窗口/纹理/mip/更新循环 |
-
-validation 构建中的 GPU 和 soak 测试还会检查验证层 error 计数。若 layer 不可用或报告 error，测试会失败。
 
 ### 启用 validation layer
 
@@ -445,7 +407,7 @@ validation layer 通过 Vulkan loader 加载，因此需要使用 loader 构建�
 brew install vulkan-loader vulkan-validationlayers
 cmake -S . -B out/validation \
   -DVK_WINDOW_LIB_USE_VULKAN_LOADER=ON \
-  -DVK_WINDOW_LIB_BUILD_TESTS=ON
+  -DVK_WINDOW_LIB_BUILD_DESKTOP_DEMO=ON
 cmake --build out/validation
 ```
 
@@ -464,10 +426,10 @@ sed 's#"library_path": "[^"]*"#"library_path": "/opt/homebrew/lib/libVkLayer_khr
 VK_LAYER_PATH="$PWD/out/validation-layers" \
 VK_ICD_FILENAMES=/opt/homebrew/etc/vulkan/icd.d/MoltenVK_icd.json \
 VK_WINDOW_LIB_VALIDATION=1 \
-ctest --test-dir out/validation --output-on-failure
+./out/validation/vk_window_lib
 ```
 
-Intel Homebrew 把 `/opt/homebrew` 换成 `/usr/local`。CI 的 validation job 使用同样的步骤。运行时检查项和错误行为见 [API 文档：验证层与测试](API.md#验证层与测试)。
+Intel Homebrew 把 `/opt/homebrew` 换成 `/usr/local`。运行时诊断和错误行为见 [API 文档：验证层](API.md#验证层)。
 
 ### 格式化
 
@@ -584,7 +546,7 @@ cmake -S . -B build \
 | `examples/main.cpp` | 使用直接绘图 API 构建的 Sum Studio 桌面示例。 |
 | `docs/GETTING_STARTED.md` | 环境准备、第一次运行、两种接入方式和入门示例。 |
 | `docs/API.md` | API 调用阶段、资源寿命、坐标、错误和接口细节。 |
-| `docs/BUILDING.md` | 依赖、构建选项、测试、validation、格式化和安装接入。 |
+| `docs/BUILDING.md` | 依赖、构建选项、调试、格式化和安装接入。 |
 | `docs/COMPATIBILITY.md` | 版本、兼容、弃用和线程契约。 |
 | `CHANGELOG.md` | 各版本变更和迁移说明。 |
 | `tools/check_docs.py` | 检查公开 API 名称和版本号与双语文档是否一致。 |

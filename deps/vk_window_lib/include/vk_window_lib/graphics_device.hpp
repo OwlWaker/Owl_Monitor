@@ -50,14 +50,14 @@ class GraphicsDevice
     Texture CreateTexture(PixelSize size, std::span<const std::uint8_t> rgba8, TextureOptions options = {}) const;
     /** @brief Decodes an image file and creates a texture on the device. */
     Texture LoadTexture(std::string_view path, TextureOptions options = {}) const;
-    /** @brief Starts decoding an image in the background, then uploads it as a texture on the calling thread when decoding completes. */
+    /** @brief Starts background image decoding. Pass the destination device when taking the result.
+     * @pre This device handle is valid. */
     TextureLoadTask LoadTextureAsync(std::string path, TextureOptions options = {}) const;
 
   private:
     friend class Window;
     friend class Texture;
     friend class VulkanContext;
-    friend void DebugMarkDeviceLost(const GraphicsDevice& device);
 
     /** @brief Constructs a device handle from a window context or from inside a texture. */
     explicit GraphicsDevice(std::shared_ptr<VulkanSharedResources> shared) noexcept;

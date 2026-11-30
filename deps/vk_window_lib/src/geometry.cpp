@@ -160,6 +160,11 @@ int ToPixelCoordinate(double coordinate)
     return static_cast<int>(coordinate);
 }
 
+FramebufferRect::FramebufferRect(Rect rect) : rect_(rect)
+{
+    RequireRect(rect_);
+}
+
 static int ClipPixel(double coordinate, int extent)
 {
     return static_cast<int>(std::clamp(std::floor(coordinate + 0.5), 0.0, static_cast<double>(extent)));
@@ -167,8 +172,7 @@ static int ClipPixel(double coordinate, int extent)
 
 PixelRegion ToClippedPixelRegion(FramebufferRect input, PixelSize target)
 {
-    const Rect rect = input.value;
-    RequireRect(rect);
+    const Rect rect = input.Get();
     // Rounds shared edges with the same rule so adjacent regions still meet exactly on pixels.
     const int left = ClipPixel(rect.x, target.width);
     const int top = ClipPixel(rect.y, target.height);

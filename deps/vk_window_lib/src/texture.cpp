@@ -1,5 +1,6 @@
 #include <chrono>
 #include <future>
+#include <memory>
 #include <optional>
 #include <string>
 #include <utility>
@@ -40,11 +41,11 @@ TextureLoadTask::~TextureLoadTask() = default;
 TextureLoadTask::TextureLoadTask(TextureLoadTask&& other) noexcept = default;
 TextureLoadTask& TextureLoadTask::operator=(TextureLoadTask&& other) noexcept = default;
 
-TextureLoadTask::TextureLoadTask(std::shared_ptr<Impl> impl) noexcept : impl_(std::move(impl)) {}
+TextureLoadTask::TextureLoadTask(std::unique_ptr<Impl> impl) noexcept : impl_(std::move(impl)) {}
 
 TextureLoadTask TextureLoadTask::Start(std::string path, TextureOptions options)
 {
-    return TextureLoadTask(std::make_shared<Impl>(std::move(path), options));
+    return TextureLoadTask(std::make_unique<Impl>(std::move(path), options));
 }
 
 bool TextureLoadTask::IsValid() const noexcept

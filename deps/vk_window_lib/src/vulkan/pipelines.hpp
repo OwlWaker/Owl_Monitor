@@ -4,25 +4,6 @@
 
 namespace vk_window_lib
 {
-/** @brief Non-owning Vulkan render pass, layout, and pipeline handles. */
-struct PipelineSet
-{
-    /** @brief Render pass shared by the linear canvas framebuffers. */
-    VkRenderPass render_pass = VK_NULL_HANDLE;
-    /** @brief Layout shared by the distance-field shape and triangle coverage pipelines. */
-    VkPipelineLayout shape_layout = VK_NULL_HANDLE;
-    /** @brief Layout containing the glyph atlas descriptor and text push constants. */
-    VkPipelineLayout font_layout = VK_NULL_HANDLE;
-    /** @brief Pipeline that draws triangles using per-pixel coverage. */
-    VkPipeline coverage_pipeline = VK_NULL_HANDLE;
-    /** @brief Distance-field pipeline used for rectangles, shadows, and round-capped segments. */
-    VkPipeline shape_pipeline = VK_NULL_HANDLE;
-    /** @brief Text pipeline that samples the single-channel glyph atlas. */
-    VkPipeline font_pipeline = VK_NULL_HANDLE;
-    /** @brief Draw pipeline that samples RGBA shared textures. */
-    VkPipeline texture_pipeline = VK_NULL_HANDLE;
-};
-
 /** @brief Owns the render pass, layouts, and graphics pipelines. Destruction releases layout-dependent pipelines first. */
 class PipelineResources
 {
@@ -38,8 +19,34 @@ class PipelineResources
     /** @brief Checks whether the render pass required for drawing has been created. */
     bool IsReady() const noexcept;
 
-    /** @brief Borrows a non-owning snapshot of handles from this resource set. */
-    PipelineSet GetPipelines() const noexcept;
+    VkRenderPass GetRenderPass() const noexcept
+    {
+        return render_pass_.Get();
+    }
+    VkPipelineLayout GetShapeLayout() const noexcept
+    {
+        return shape_layout_.Get();
+    }
+    VkPipelineLayout GetFontLayout() const noexcept
+    {
+        return font_layout_.Get();
+    }
+    VkPipeline GetCoveragePipeline() const noexcept
+    {
+        return coverage_pipeline_.Get();
+    }
+    VkPipeline GetShapePipeline() const noexcept
+    {
+        return shape_pipeline_.Get();
+    }
+    VkPipeline GetFontPipeline() const noexcept
+    {
+        return font_pipeline_.Get();
+    }
+    VkPipeline GetTexturePipeline() const noexcept
+    {
+        return texture_pipeline_.Get();
+    }
 
   private:
     PipelineResources& operator=(PipelineResources&&) = default;

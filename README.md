@@ -120,7 +120,7 @@ tests/
 ├── test_owl_monitor.cpp         # pure unit tests (rect, color, history)
 ├── test_input.cpp               # input bridge tests (event translation, per-frame reset)
 └── render_smoke.cpp             # GPU readback smoke test (opt-in, OWL_BUILD_GPU_TESTS)
-deps/vk_window_lib/              # vendored vk_window_lib 1.0.4 + its trimmed GLFW sources
+deps/vk_window_lib/              # vendored vk_window_lib 1.1.0 + its trimmed GLFW sources
 docs/API.md                      # application API and behavior contract
 docs/BUILDING.md                 # build, check, and packaging instructions
 docs/VENDORED.md                 # the vendored snapshot and update notes
@@ -291,7 +291,7 @@ tests/
 ├── test_owl_monitor.cpp         # 纯函数单元测试（矩形、颜色、历史）
 ├── test_input.cpp               # 输入桥测试（事件翻译、每帧清零）
 └── render_smoke.cpp             # GPU 读回冒烟测试（按需开启，OWL_BUILD_GPU_TESTS）
-deps/vk_window_lib/              # 随仓库分发的 vk_window_lib 1.0.4 + 精简 GLFW 源码
+deps/vk_window_lib/              # 随仓库分发的 vk_window_lib 1.1.0 + 精简 GLFW 源码
 docs/API.md                      # 应用 API 与行为约定
 docs/BUILDING.md                 # 构建、检查与打包说明
 docs/VENDORED.md                 # 随仓库快照与更新说明

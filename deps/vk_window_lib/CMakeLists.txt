@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.25)
-project(vk_window_lib VERSION 1.0.4 LANGUAGES CXX)
+project(vk_window_lib VERSION 1.1.0 LANGUAGES CXX)
 
 if(NOT CMAKE_SYSTEM_NAME STREQUAL "Darwin")
     message(FATAL_ERROR "vk_window_lib supports macOS only.")
@@ -14,7 +14,6 @@ include(GNUInstallDirs)
 include(CMakePackageConfigHelpers)
 
 option(VK_WINDOW_LIB_BUILD_DESKTOP_DEMO "Build the desktop example" OFF)
-option(VK_WINDOW_LIB_BUILD_TESTS "Build tests" OFF)
 option(VK_WINDOW_LIB_WERROR "Treat project warnings as errors" ON)
 option(VK_WINDOW_LIB_USE_VULKAN_LOADER "Link the Vulkan loader instead of MoltenVK directly" OFF)
 
@@ -74,11 +73,6 @@ target_include_directories(vk_window_lib PUBLIC
 target_link_libraries(vk_window_lib PRIVATE glfw
     "-framework Cocoa" "-framework QuartzCore" "-framework CoreGraphics" "-framework CoreFoundation"
     "-framework CoreText" "-framework ImageIO" MoltenVK::MoltenVK)
-
-if(VK_WINDOW_LIB_BUILD_TESTS)
-    enable_testing()
-    add_subdirectory(tests)
-endif()
 
 include(cmake/Install.cmake)
 

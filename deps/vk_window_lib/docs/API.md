@@ -15,7 +15,7 @@ This document records the calling conventions of the current implementation. Int
 | Display images | [Textures](#textures) |
 | Share textures or fonts across windows | [Graphics Device](#graphics-device) → [Input, Events, and Multiple Windows](#input-events-and-multiple-windows) |
 | Handle device loss | [Device Status and Recovery](#device-status-and-recovery) |
-| Debug Vulkan or run CI tests | [Validation Layer and Tests](#validation-layer-and-tests) |
+| Debug Vulkan | [Validation Layer](#validation-layer) |
 | Upgrade versions or confirm compatibility | [Versioning and Compatibility](#versioning-and-compatibility) |
 
 ## Versioning and Compatibility
@@ -41,7 +41,7 @@ See the [Versioning and Compatibility Policy](COMPATIBILITY.md) for upgrade rule
 - [Basic Types and Transforms](#basic-types-and-transforms)
 - [Font Types](#font-types)
 - [Exceptions and Statistics](#exceptions-and-statistics)
-- [Validation Layer and Tests](#validation-layer-and-tests)
+- [Validation Layer](#validation-layer)
 - [Common Issues Quick Reference](#common-issues-quick-reference)
 - [Interface Boundaries](#interface-boundaries)
 
@@ -335,12 +335,9 @@ Old windows and textures are **not migrated automatically** after device loss. R
 ```cpp
 vk_window_lib::TextureLoadTask task = window.LoadTextureAsync("photo.jpg", vk_window_lib::TextureOptions{.generate_mipmaps = true});
 
-if (task.IsReady())
+if (auto texture = task.TryTake(window.GetGraphicsDevice()))
 {
-    if (auto texture = task.TryTake(window.GetGraphicsDevice()))
-    {
-        // Draw *texture inside the frame.
-    }
+    // Draw *texture inside the frame.
 }
 ```
 
@@ -348,7 +345,8 @@ if (task.IsReady())
 
 - The background thread only performs ImageIO decoding and never touches Vulkan.
 - `Wait(device)` blocks and creates the texture; `TryTake(device)` returns `nullopt` when not finished.
-- The task does not own the device; the caller must pass a device that is still valid.
+- `IsReady()` checks whether decoding has finished without waiting or reporting decode errors.
+- The destination is the valid device passed to `Wait` or `TryTake`. It may differ from the device used to start decoding.
 - Destroying a task that is still decoding waits for the background thread to finish.
 
 ## Input, Events, and Multiple Windows
@@ -557,7 +555,7 @@ void SetLiveResizeCallback(std::function<void()> callback);
 | GetDroppedEventCount | Number of events dropped because of the event queue capacity limit since the window was created. Call on the main thread |
 | SetLiveResizeCallback | Runs synchronously inside AppKit's interactive resize callback. The next PollEvents reports exceptions. Replacing or clearing a running callback takes effect for subsequent resize events |
 
-The `region` of `ReadPixels` uses framebuffer physical pixel coordinates with the origin at the top-left, and the right and bottom edges are exclusive. `x` and `y` must be non-negative, `width` and `height` must be positive, and the region must not exceed `GetPixelSize()`. The window must not be in an active drawing, and at least one frame must have been submitted successfully; otherwise `UsageError` is thrown. The return value is row-major with 4 bytes per pixel, has length `width * height * 4`, and the colors are straight sRGB RGBA8. The function waits for the owning window queue to become idle, so it suits screenshots and tests, not per-frame capture.
+The `region` of `ReadPixels` uses framebuffer physical pixel coordinates with the origin at the top-left, and the right and bottom edges are exclusive. `x` and `y` must be non-negative, `width` and `height` must be positive, and the region must not exceed `GetPixelSize()`. The window must not be in an active drawing, and at least one frame must have been submitted successfully; otherwise `UsageError` is thrown. The return value is row-major with 4 bytes per pixel, has length `width * height * 4`, and the colors are straight sRGB RGBA8. The function waits for the owning window queue to become idle, so reserve it for occasional screenshots and diagnostics.
 
 `region` uses logical coordinates with the top-left of the window as the origin. The four edges are rounded to the nearest pixel and then clipped to the framebuffer range. Components and boundaries must be finite, width and height must be non-negative, and invalid values throw `UsageError`. Pixels outside the region are also protected, including when calling `ClearScissor` or `ClearRect`.
 
@@ -1390,7 +1388,7 @@ struct RenderStats
 };
 ```
 
-## Validation Layer and Tests
+## Validation Layer
 
 ### Enabling the Validation Layer
 
@@ -1399,11 +1397,7 @@ The validation layer is loaded through the Vulkan loader. Set `VK_WINDOW_LIB_VAL
 - `VK_LAYER_KHRONOS_validation`
 - `VK_EXT_debug_utils`
 
-For build, layer manifest, and test run commands, see [Building and Installing: Enabling the validation layer](BUILDING.md#enabling-the-validation-layer). GPU and soak tests in validation builds also check the validation layer error count; if the layer is unavailable or reports errors, the tests fail.
-
-### Internal Diagnostics
-
-`GetValidationErrorCount()` and `DebugMarkDeviceLost()` are internal test hooks under `src/` and are not part of the public compatibility API. Public applications should use `GraphicsDeviceStatus`, `IsUsable()`, and normal exception handling.
+The library writes validation warnings and errors to standard error. See [Building and Installing: Enabling the validation layer](BUILDING.md#enabling-the-validation-layer) for the commands to build and run the desktop demo with validation.
 
 ## Common Issues Quick Reference
 
@@ -1442,7 +1436,7 @@ The library handles logical point to pixel conversion, texture uploads, and comm
 | 显示图片 | [纹理](#纹理) |
 | 多个窗口共享纹理/字体 | [图形设备](#图形设备) → [输入、事件与多窗口](#输入事件与多窗口) |
 | 处理设备丢失 | [设备状态与恢复](#设备状态与恢复) |
-| 调试 Vulkan 或运行 CI 测试 | [验证层与测试](#验证层与测试) |
+| 调试 Vulkan | [验证层](#验证层) |
 | 升级版本或确认兼容性 | [版本与兼容](#版本与兼容) |
 
 ### 版本与兼容
@@ -1468,7 +1462,7 @@ The library handles logical point to pixel conversion, texture uploads, and comm
 - [基础类型与变换](#基础类型与变换)
 - [字体类型](#字体类型)
 - [异常与统计](#异常与统计)
-- [验证层与测试](#验证层与测试)
+- [验证层](#验证层)
 - [常见问题速查](#常见问题速查)
 - [接口边界](#接口边界)
 
@@ -1762,12 +1756,9 @@ vk_window_lib::Window second({.width = 320, .height = 200, .title = "Second", .d
 ```cpp
 vk_window_lib::TextureLoadTask task = window.LoadTextureAsync("photo.jpg", vk_window_lib::TextureOptions{.generate_mipmaps = true});
 
-if (task.IsReady())
+if (auto texture = task.TryTake(window.GetGraphicsDevice()))
 {
-    if (auto texture = task.TryTake(window.GetGraphicsDevice()))
-    {
-        // Draw *texture inside the frame.
-    }
+    // Draw *texture inside the frame.
 }
 ```
 
@@ -1775,7 +1766,8 @@ if (task.IsReady())
 
 - 后台线程只做 ImageIO 解码，不接触 Vulkan。
 - `Wait(device)` 阻塞并创建纹理；`TryTake(device)` 未完成时返回 `nullopt`。
-- 任务不持有设备；调用方必须传入仍有效的设备。
+- `IsReady()` 查询解码是否结束，调用会立即返回，解码错误由取用结果的接口报告。
+- 上传目标由传给 `Wait` 或 `TryTake` 的有效设备决定，可以与启动解码时使用的设备不同。
 - 销毁仍在解码的任务会等待后台线程结束。
 
 ### 输入、事件与多窗口
@@ -1984,7 +1976,7 @@ void SetLiveResizeCallback(std::function<void()> callback);
 | GetDroppedEventCount | 自窗口创建以来因事件队列容量上限丢弃的事件数量。在主线程调用 |
 | SetLiveResizeCallback | 在 AppKit 交互缩放的原生尺寸回调内同步执行。下一次 PollEvents 报告回调异常。替换或清除正在运行的回调从后续缩放事件开始生效 |
 
-`ReadPixels` 的 `region` 使用帧缓冲物理像素坐标，原点在左上，右边界和下边界为开区间。`x`、`y` 必须非负，`width`、`height` 必须为正，且区域不能超出 `GetPixelSize()`。调用时窗口不能处于活动绘制，并且至少成功提交过一帧；不满足时抛 `UsageError`。返回值按行排列、每像素 4 字节，长度为 `width * height * 4`，颜色为直通 sRGB RGBA8。该函数会等待所属窗口队列空闲，适合截图和测试，不适合每帧采集。
+`ReadPixels` 的 `region` 使用帧缓冲物理像素坐标，原点在左上，右边界和下边界为开区间。`x`、`y` 必须非负，`width`、`height` 必须为正，且区域不能超出 `GetPixelSize()`。调用时窗口不能处于活动绘制，并且至少成功提交过一帧；不满足时抛 `UsageError`。返回值按行排列、每像素 4 字节，长度为 `width * height * 4`，颜色为直通 sRGB RGBA8。该函数会等待所属窗口队列空闲，适合偶尔截图和诊断。
 
 `region` 使用窗口左上角为原点的逻辑坐标。四边舍入到最近像素，再裁到帧缓冲范围。分量及边界必须有限，宽高必须非负，非法值抛出 `UsageError`。区域外的像素也受保护，包括调用 `ClearScissor` 或 `ClearRect` 时。
 
@@ -2817,7 +2809,7 @@ struct RenderStats
 };
 ```
 
-### 验证层与测试
+### 验证层
 
 #### 启用 validation layer
 
@@ -2826,11 +2818,7 @@ validation layer 通过 Vulkan loader 加载。运行时设置 `VK_WINDOW_LIB_VA
 - `VK_LAYER_KHRONOS_validation`
 - `VK_EXT_debug_utils`
 
-构建、layer manifest 和测试运行命令见 [构建与安装：启用 validation layer](BUILDING.md#启用-validation-layer)。validation 构建中的 GPU 和 soak 测试还会检查验证层 error 计数；若 layer 不可用或报告 error，测试会失败。
-
-#### 内部诊断
-
-`GetValidationErrorCount()` 和 `DebugMarkDeviceLost()` 是 `src/` 下的内部测试钩子，不属于公开兼容 API。公开应用应使用 `GraphicsDeviceStatus`、`IsUsable()` 和正常异常处理。
+库将验证层的警告和错误写到标准错误。启用验证层构建并运行桌面示例的命令见 [构建与安装：启用 validation layer](BUILDING.md#启用-validation-layer)。
 
 ### 常见问题速查
 

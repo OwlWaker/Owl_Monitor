@@ -551,7 +551,7 @@ Texture Window::LoadTexture(std::string_view path, TextureOptions options)
 
 TextureLoadTask Window::LoadTextureAsync(std::string path, TextureOptions options)
 {
-    return GetGraphicsDevice().LoadTextureAsync(std::move(path), options);
+    return TextureLoadTask::Start(std::move(path), options);
 }
 
 bool Window::Redraw(Color background)

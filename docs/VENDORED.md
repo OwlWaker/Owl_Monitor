@@ -1,6 +1,6 @@
 # Vendored vk_window_lib
 
-English | [简体中文](#简体中文)
+[English](#vendored-vk_window_lib) | [简体中文](#简体中文)
 
 OwlMonitor's windowing, input and 2D drawing come from **vk_window_lib**, distributed with
 this repository so configuring and building never touch the network.
@@ -8,8 +8,8 @@ this repository so configuring and building never touch the network.
 | Field | Value |
 | --- | --- |
 | Upstream | [OwlWaker/vk_window_lib](https://github.com/OwlWaker/vk_window_lib) |
-| Version | `1.0.4` (zlib license) |
-| Upstream base | `Release v1.0.4`; the exact upstream commit for this working snapshot is not recorded |
+| Version | `1.1.0` (zlib license) |
+| Upstream base | [`ff5ef17bca9da540969f3bad77344ea6ed60e5c4`](https://github.com/OwlWaker/vk_window_lib/commit/ff5ef17bca9da540969f3bad77344ea6ed60e5c4) on `main` |
 | Location | `deps/vk_window_lib/` |
 
 ## What is included
@@ -22,17 +22,16 @@ The snapshot includes the upstream source tree and omits `.git/`, `.github/`, `.
 | `include/vk_window_lib/` | public headers used by the app |
 | `src/` | library implementation (AppKit/GLFW platform, Vulkan/MoltenVK backend, CoreText text) |
 | `deps/glfw/` | the trimmed GLFW Cocoa sources the library needs; nothing is downloaded |
-| `examples/`, `tests/`, `docs/` | upstream reference material; neither target is built here |
+| `examples/`, `docs/` | upstream demo source and reference material |
 | `LICENSE`, `README.md`, `CHANGELOG.md` | upstream license and documentation |
 
-OwlMonitor carries local changes for `constexpr` geometry, shared color helpers, and texture creation from a Core Graphics image.
-Both file images and native images use the same straight sRGB RGBA8 conversion.
-Root `CMakeLists.txt` sets `VK_WINDOW_LIB_BUILD_TESTS`, `VK_WINDOW_LIB_BUILD_DESKTOP_DEMO`, and
-`VK_WINDOW_LIB_WERROR` to `OFF` and adds the directory with `add_subdirectory`.
+The vendored files match the recorded upstream commit. Root `CMakeLists.txt` sets
+`VK_WINDOW_LIB_BUILD_DESKTOP_DEMO` and `VK_WINDOW_LIB_WERROR` to `OFF` and adds the directory with `add_subdirectory`.
+OwlMonitor's own tests are configured by the root project.
 
 ## Updating
 
-1. Update `deps/vk_window_lib/` from the upstream release, including its `deps/glfw/`, and carry forward the local changes.
+1. Update `deps/vk_window_lib/` from the selected upstream commit, including its `deps/glfw/`.
 2. Keep this file's version/commit fields in sync.
 3. Rebuild and run `ctest --test-dir build/macos --output-on-failure`.
 4. For rendering changes, also run the opt-in GPU test with
@@ -52,8 +51,8 @@ OwlMonitor 通过 **vk_window_lib** 提供窗口、输入和二维绘制功能�
 | 项目 | 信息 |
 | --- | --- |
 | 上游 | [OwlWaker/vk_window_lib](https://github.com/OwlWaker/vk_window_lib) |
-| 版本 | `1.0.4`（zlib 许可证） |
-| 上游基线 | `Release v1.0.4`；当前工作快照未记录对应的上游提交 |
+| 版本 | `1.1.0`（zlib 许可证） |
+| 上游基线 | `main` 上的 [`ff5ef17bca9da540969f3bad77344ea6ed60e5c4`](https://github.com/OwlWaker/vk_window_lib/commit/ff5ef17bca9da540969f3bad77344ea6ed60e5c4) |
 | 位置 | `deps/vk_window_lib/` |
 
 ### 快照内容
@@ -66,17 +65,16 @@ OwlMonitor 通过 **vk_window_lib** 提供窗口、输入和二维绘制功能�
 | `include/vk_window_lib/` | 应用使用的公开头文件 |
 | `src/` | 库实现（AppKit/GLFW 平台、Vulkan/MoltenVK 后端、CoreText 文字） |
 | `deps/glfw/` | 库使用的精简版 GLFW Cocoa 源码，构建时无需下载 |
-| `examples/`、`tests/`、`docs/` | 上游参考资料，OwlMonitor 构建时不编译上游示例和测试 |
+| `examples/`、`docs/` | 上游示例源码和参考资料 |
 | `LICENSE`、`README.md`、`CHANGELOG.md` | 上游许可证和文档 |
 
-OwlMonitor 带有本地修改，支持 `constexpr` 几何运算、共用颜色函数，以及从 Core Graphics 图像创建纹理。
-文件图像和原生图像使用同一套直通 sRGB RGBA8 转换。
-根目录的 `CMakeLists.txt` 将 `VK_WINDOW_LIB_BUILD_TESTS`、`VK_WINDOW_LIB_BUILD_DESKTOP_DEMO` 和
-`VK_WINDOW_LIB_WERROR` 设为 `OFF`，并使用 `add_subdirectory` 引入该目录。
+内置文件与上表记录的上游提交一致。根目录的 `CMakeLists.txt` 将
+`VK_WINDOW_LIB_BUILD_DESKTOP_DEMO` 和 `VK_WINDOW_LIB_WERROR` 设为 `OFF`，并使用 `add_subdirectory` 引入该目录。
+OwlMonitor 自身的测试由根项目配置。
 
 ### 更新步骤
 
-1. 从上游发布版本更新 `deps/vk_window_lib/`，包括其中的 `deps/glfw/`，并保留本地修改。
+1. 从选定的上游提交更新 `deps/vk_window_lib/`，包括其中的 `deps/glfw/`。
 2. 同步更新本文的版本和提交信息。
 3. 重新构建并运行 `ctest --test-dir build/macos --output-on-failure`。
 4. 涉及绘制改动时，再用

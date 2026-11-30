@@ -20,24 +20,9 @@ static LinearColor ToLinearColor(Color color)
     return {ToLinearChannel(color.r), ToLinearChannel(color.g), ToLinearChannel(color.b), color.a};
 }
 
-void DrawList::SetState(const Transform2D& transform, PixelRegion scissor) noexcept
-{
-    transform_ = transform;
-    scissor_ = scissor;
-}
-
-DrawCommand& DrawList::Push(DrawOp op)
-{
-    DrawCommand& command = commands_.emplace_back();
-    command.op = op;
-    command.transform = transform_;
-    command.scissor = scissor_;
-    return command;
-}
-
 void DrawList::Clear(PixelRegion region)
 {
-    if (region.width > 0 && region.height > 0) Push(DrawOp::Clear).clear_region = region;
+    if (region.width > 0 && region.height > 0) commands_.push_back({{}, ClearCommand{region}});
 }
 
 static double GetCoveragePadding(const Transform2D& transform)
@@ -52,94 +37,80 @@ static double GetCoveragePadding(const Transform2D& transform)
     return std::max(std::abs(double(inverse.m00)) + std::abs(double(inverse.m01)), std::abs(double(inverse.m10)) + std::abs(double(inverse.m11)));
 }
 
-DrawCommand& DrawList::PushShape(DrawOp op, double left, double top, double right, double bottom, double padding)
+static std::array<ShapeVertex, 4> GetCoverageVertices(const Transform2D& transform, double left, double top, double right, double bottom,
+                                                      double padding)
 {
     const Rect bounds{ToTransformFloat(left - padding), ToTransformFloat(top - padding), ToTransformFloat(right - left + 2 * padding),
                       ToTransformFloat(bottom - top + 2 * padding)};
-    // Validates the four corners of the outer bounds before writing the command, preventing unrepresentable vertices at submit time.
-    for (const auto corner : GetRectCorners(bounds))
+    const auto corners = GetRectCorners(bounds);
+    std::array<ShapeVertex, 4> vertices;
+    // Convert and validate the expanded geometry before recording the command.
+    for (std::size_t index = 0; index < corners.size(); ++index)
     {
-        (void)transform_.ToTransformed(corner);
+        const Point local = corners[index];
+        const Point screen = transform.ToTransformed(local);
+        vertices[index] = {local.x, local.y, screen.x, screen.y};
     }
-    auto& command = Push(op);
-    command.coverage_bounds = bounds;
-    return command;
+    return vertices;
 }
 
-void DrawList::DrawRect(Rect rect, CornerRadii radii, Color fill, Color border, float border_width)
+void DrawList::DrawRect(Rect rect, CornerRadii radii, Color fill, Color border, float border_width, const Transform2D& transform, PixelRegion scissor)
 {
-    DrawCommand& command = PushShape(DrawOp::Rect, rect.x, rect.y, rect.GetRight(), rect.GetBottom(), GetCoveragePadding(transform_));
-    command.rect = rect;
-    command.radii = radii;
-    command.color = ToLinearColor(fill);
-    command.border = ToLinearColor(border);
-    command.border_width = border_width;
+    const auto corners = GetCoverageVertices(transform, rect.x, rect.y, rect.GetRight(), rect.GetBottom(), GetCoveragePadding(transform));
+    commands_.push_back({scissor, RectCommand{corners, rect, radii, ToLinearColor(fill), ToLinearColor(border), border_width}});
 }
 
-void DrawList::DrawShadow(Rect rect, CornerRadii radii, Color color, float spread)
+void DrawList::DrawShadow(Rect rect, CornerRadii radii, Color color, float spread, const Transform2D& transform, PixelRegion scissor)
 {
-    DrawCommand& command = PushShape(DrawOp::Shadow, rect.x, rect.y, rect.GetRight(), rect.GetBottom(), spread);
-    command.rect = rect;
-    command.radii = radii;
-    command.color = ToLinearColor(color);
-    command.spread = spread;
+    const auto corners = GetCoverageVertices(transform, rect.x, rect.y, rect.GetRight(), rect.GetBottom(), spread);
+    commands_.push_back({scissor, ShadowCommand{corners, rect, radii, ToLinearColor(color), spread}});
 }
 
-void DrawList::DrawLine(Point from, Point to, Color color, float thickness)
+void DrawList::DrawLine(Point from, Point to, Color color, float thickness, const Transform2D& transform, PixelRegion scissor)
 {
-    const double padding = thickness * 0.5 + GetCoveragePadding(transform_);
-    DrawCommand& command =
-        PushShape(DrawOp::Line, std::min(from.x, to.x), std::min(from.y, to.y), std::max(from.x, to.x), std::max(from.y, to.y), padding);
-    command.from = from;
-    command.to = to;
-    command.color = ToLinearColor(color);
-    command.thickness = thickness;
+    const double padding = thickness * 0.5 + GetCoveragePadding(transform);
+    const auto corners =
+        GetCoverageVertices(transform, std::min(from.x, to.x), std::min(from.y, to.y), std::max(from.x, to.x), std::max(from.y, to.y), padding);
+    commands_.push_back({scissor, LineCommand{corners, from, to, ToLinearColor(color), thickness}});
 }
 
-void DrawList::DrawText(std::shared_ptr<VulkanTexture> texture, std::vector<TextureVertex> vertices, Color color, Point offset)
+void DrawList::DrawText(std::shared_ptr<VulkanTexture> texture, std::vector<TextureVertex> vertices, Color color, Point offset,
+                        const Transform2D& transform, PixelRegion scissor)
 {
     if (vertices.empty()) return;
 
-    if (!transform_.IsIdentity() || offset.x != 0 || offset.y != 0)
+    if (!transform.IsIdentity() || offset.x != 0 || offset.y != 0)
     {
         for (auto& vertex : vertices)
         {
-            const Point point = transform_.ToTransformed({vertex.x + offset.x, vertex.y + offset.y});
+            const Point point = transform.ToTransformed({vertex.x + offset.x, vertex.y + offset.y});
             vertex.x = point.x;
             vertex.y = point.y;
         }
     }
-    DrawCommand& command = Push(DrawOp::Text);
-    command.texture = std::move(texture);
-    command.text_vertices = std::move(vertices);
-    command.color = ToLinearColor(color);
+    commands_.push_back({scissor, TextCommand{std::move(texture), std::move(vertices), ToLinearColor(color)}});
 }
 
-void DrawList::DrawTexture(std::shared_ptr<VulkanTexture> texture, std::array<TextureVertex, 6> vertices, bool nearest, Color tint)
+void DrawList::DrawTexture(std::shared_ptr<VulkanTexture> texture, std::array<TextureVertex, 6> vertices, bool nearest, Color tint,
+                           const Transform2D& transform, PixelRegion scissor)
 {
     if (!texture) return;
 
-    if (!transform_.IsIdentity())
+    if (!transform.IsIdentity())
     {
         for (auto& vertex : vertices)
         {
-            const Point point = transform_.ToTransformed({vertex.x, vertex.y});
+            const Point point = transform.ToTransformed({vertex.x, vertex.y});
             vertex.x = point.x;
             vertex.y = point.y;
         }
     }
-    DrawCommand& command = Push(DrawOp::Texture);
-    command.texture = std::move(texture);
-    command.texture_quad = vertices;
-    command.nearest = nearest;
-    command.tint = ToLinearColor(tint);
+    commands_.push_back({scissor, TextureCommand{std::move(texture), vertices, ToLinearColor(tint), nearest}});
 }
 
-void DrawList::DrawMesh(std::vector<CoverageVertex> mesh, Color color)
+void DrawList::DrawMesh(std::vector<CoverageVertex> mesh, Color color, PixelRegion scissor)
 {
-    DrawCommand& command = Push(DrawOp::Mesh);
-    command.mesh = std::move(mesh);
-    command.color = ToLinearColor(color);
+    commands_.push_back({scissor, MeshCommand{std::move(mesh), ToLinearColor(color)}});
 }
 
 void DrawList::Reset() noexcept

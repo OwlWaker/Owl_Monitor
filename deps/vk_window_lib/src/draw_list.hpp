@@ -5,6 +5,7 @@
 #include <memory>
 #include <span>
 #include <type_traits>
+#include <variant>
 #include <vector>
 
 #include "geometry.hpp"
@@ -45,17 +46,16 @@ static_assert(offsetof(TextureVertex, v) == 3 * sizeof(float));
 static_assert(offsetof(TextureVertex, u) == 2 * sizeof(float));
 static_assert(offsetof(CoverageVertex, coverage) == 2 * sizeof(float));
 
-/** @brief Operation type that determines how a drawing command's payload is interpreted. */
-enum class DrawOp
+/** @brief Carries local coordinates for distance evaluation and target coordinates for rasterization. */
+struct ShapeVertex
 {
-    Clear,
-    Rect,
-    Shadow,
-    Line,
-    Text,
-    Mesh,
-    Texture
+    float local_x;
+    float local_y;
+    float screen_x;
+    float screen_y;
 };
+
+static_assert(std::is_standard_layout_v<ShapeVertex> && sizeof(ShapeVertex) == 4 * sizeof(float));
 
 /** @brief RGB is decoded to linear space. Premultiplication with opacity and coverage happens at rasterization time. */
 struct LinearColor
@@ -66,71 +66,87 @@ struct LinearColor
     float a;
 };
 
-/** @brief Holds a single command and the drawing state captured while recording. */
+struct ClearCommand
+{
+    PixelRegion region;
+};
+
+struct RectCommand
+{
+    std::array<ShapeVertex, 4> corners;
+    Rect rect;
+    CornerRadii radii;
+    LinearColor color;
+    LinearColor border;
+    float border_width;
+};
+
+struct ShadowCommand
+{
+    std::array<ShapeVertex, 4> corners;
+    Rect rect;
+    CornerRadii radii;
+    LinearColor color;
+    float spread;
+};
+
+struct LineCommand
+{
+    std::array<ShapeVertex, 4> corners;
+    Point from;
+    Point to;
+    LinearColor color;
+    float thickness;
+};
+
+struct TextCommand
+{
+    std::shared_ptr<VulkanTexture> texture;
+    std::vector<TextureVertex> vertices;
+    LinearColor color;
+};
+
+struct MeshCommand
+{
+    std::vector<CoverageVertex> vertices;
+    LinearColor color;
+};
+
+struct TextureCommand
+{
+    std::shared_ptr<VulkanTexture> texture;
+    std::array<TextureVertex, 6> vertices;
+    LinearColor tint;
+    bool nearest;
+};
+
+/** @brief Holds one operation with the target-pixel clipping captured during recording. */
 struct DrawCommand
 {
-    /** @brief Determines which command payload should be read. */
-    DrawOp op = DrawOp::Clear;
-    /** @brief Transform from local pixels to target pixels at recording time. */
-    Transform2D transform{};
-    /** @brief Physical pixel clipping bounds at recording time. */
-    PixelRegion scissor{};
-    /** @brief Clear region already limited to this frame's redraw region, ignoring the command transform and user clipping. */
-    PixelRegion clear_region{};
-    /** @brief Body geometry of the rectangle or shadow. */
-    Rect rect{};
-    /** @brief Outer bounds in local pixel space, including the antialiasing transition. */
-    Rect coverage_bounds{};
-    /** @brief Local pixel radii of the rectangle's four corners. */
-    CornerRadii radii{};
-    /** @brief Linear main color of this command. */
-    LinearColor color{};
-    /** @brief Linear color used for the rectangle stroke. */
-    LinearColor border{};
-    /** @brief Inward pixel width of the rectangle stroke. */
-    float border_width = 0.0f;
-    /** @brief Pixel distance the shadow extends beyond the body bounds. */
-    float spread = 0.0f;
-    /** @brief Line start point in local pixel space. */
-    Point from{};
-    /** @brief Line end point in local pixel space. */
-    Point to{};
-    /** @brief Full pixel width of the line segment. */
-    float thickness = 0.0f;
-    /** @brief Image resource referenced and kept alive by a text or texture command. */
-    std::shared_ptr<VulkanTexture> texture;
-    /** @brief Positioned and transformed text quad vertices. */
-    std::vector<TextureVertex> text_vertices;
-    /** @brief Positioned and transformed texture quad vertices. */
-    std::array<TextureVertex, 6> texture_quad{};
-    /** @brief Whether the texture command uses nearest-neighbor sampling. */
-    bool nearest = false;
-    /** @brief Linear tint multiplied with the texture's straight color. */
-    LinearColor tint{1.0f, 1.0f, 1.0f, 1.0f};
-    /** @brief Triangle coverage mesh using target pixel coordinates directly. */
-    std::vector<CoverageVertex> mesh;
+    PixelRegion scissor;
+    std::variant<ClearCommand, RectCommand, ShadowCommand, LineCommand, TextCommand, MeshCommand, TextureCommand> payload;
 };
 
 /** @brief Holds the commands of one frame in recording order for sequential execution by the backend. */
 class DrawList
 {
   public:
-    /** @brief Sets the transform and target-pixel clipping captured by subsequent commands. */
-    void SetState(const Transform2D& transform, PixelRegion scissor) noexcept;
     /** @brief Appends a transparent clear in target pixels; empty regions produce no command. */
     void Clear(PixelRegion region);
     /** @brief Records a geometrically validated local-pixel rectangle with an optional stroke. */
-    void DrawRect(Rect rect, CornerRadii radii, Color fill, Color border, float border_width);
+    void DrawRect(Rect rect, CornerRadii radii, Color fill, Color border, float border_width, const Transform2D& transform, PixelRegion scissor);
     /** @brief Records an outward shadow for a local-pixel rectangle. */
-    void DrawShadow(Rect rect, CornerRadii radii, Color color, float spread);
+    void DrawShadow(Rect rect, CornerRadii radii, Color color, float spread, const Transform2D& transform, PixelRegion scissor);
     /** @brief Records a round-capped line segment in local pixel space. */
-    void DrawLine(Point from, Point to, Color color, float thickness);
+    void DrawLine(Point from, Point to, Color color, float thickness, const Transform2D& transform, PixelRegion scissor);
     /** @brief Positions and transforms text vertices into target pixels, then records the atlas page and its vertices. */
-    void DrawText(std::shared_ptr<VulkanTexture> texture, std::vector<TextureVertex> vertices, Color color, Point offset);
+    void DrawText(std::shared_ptr<VulkanTexture> texture, std::vector<TextureVertex> vertices, Color color, Point offset,
+                  const Transform2D& transform, PixelRegion scissor);
     /** @brief Transforms a texture quad into target pixels and records the image resource. */
-    void DrawTexture(std::shared_ptr<VulkanTexture> texture, std::array<TextureVertex, 6> vertices, bool nearest, Color tint = {1, 1, 1, 1});
+    void DrawTexture(std::shared_ptr<VulkanTexture> texture, std::array<TextureVertex, 6> vertices, bool nearest, Color tint,
+                     const Transform2D& transform, PixelRegion scissor);
     /** @brief Takes ownership of a coverage mesh already in target pixel space. */
-    void DrawMesh(std::vector<CoverageVertex> mesh, Color color);
+    void DrawMesh(std::vector<CoverageVertex> mesh, Color color, PixelRegion scissor);
     /** @brief Removes trailing commands from the given index, used to roll back a drawing call. */
     void Truncate(std::size_t size) noexcept;
     /** @brief Releases the recorded commands and the resources they hold. */
@@ -140,14 +156,7 @@ class DrawList
     std::span<const DrawCommand> GetCommands() const noexcept;
 
   private:
-    /** @brief Appends a command of the given kind and snapshots the current drawing state. */
-    DrawCommand& Push(DrawOp op);
-    /** @brief Appends a shape command after validating the outer geometry including the antialiasing margin. */
-    DrawCommand& PushShape(DrawOp op, double left, double top, double right, double bottom, double padding);
-
     std::vector<DrawCommand> commands_;
-    Transform2D transform_{};
-    PixelRegion scissor_{};
 };
 
 }

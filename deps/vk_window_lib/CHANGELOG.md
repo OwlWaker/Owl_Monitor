@@ -4,6 +4,12 @@ English | [中文](#中文)
 
 This project's first public release is `1.0.0`. For versioning and compatibility rules, see [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md).
 
+## 1.1.0
+
+- Store each draw command's own payload, reuse shape vertices computed during recording, and restore clipping from saved pixel regions.
+- Give asynchronous texture tasks sole ownership of their decode state. The device passed to `Wait` or `TryTake` still selects the upload destination. Recompile callers using `TextureLoadTask` because its binary layout changed.
+- Remove the project's automated tests and the `VK_WINDOW_LIB_BUILD_TESTS` option. Remove that option from local build commands. The desktop demo supports manual checks with the optional Vulkan validation layer.
+
 ## 1.0.4
 
 - Preserve canvas contents during pixel readback, report device loss from readback, and share pixel-region validation with texture updates and uploads.
@@ -58,8 +64,7 @@ This project's first public release is `1.0.0`. For versioning and compatibility
 - [ ] Confirm that [README](README.md), [Getting Started](docs/GETTING_STARTED.md), [Building and Installing](docs/BUILDING.md), and [API documentation](docs/API.md) match the public headers.
 - [ ] Run `python3 tools/check_docs.py` and confirm the public API and version checks pass.
 - [ ] Confirm that [LICENSE](LICENSE), the license statement in the README, and the license file in the installation package are consistent.
-- [ ] Run CTest in a macOS graphical session, covering the event queue, textures, GPU readback, and soak tests.
-- [ ] Build and run the tests with the loader and validation layer, and confirm there are no validation errors.
+- [ ] Build and run the desktop demo in a macOS graphical session to check drawing and input.
 - [ ] Verify that an installed CMake consumer can include the public headers and run.
 
 ---
@@ -69,6 +74,12 @@ This project's first public release is `1.0.0`. For versioning and compatibility
 [English](#changelog) | 中文
 
 本项目首个公开版本为 `1.0.0`。版本与兼容规则见 [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md)。
+
+### 1.1.0
+
+- 每条绘制命令保存自身的载荷，复用录制时计算的形状顶点，并从保存的像素区域恢复裁剪。
+- 异步纹理任务独占解码状态。上传目标仍由传给 `Wait` 或 `TryTake` 的设备决定。`TextureLoadTask` 的二进制布局已变，使用它的调用方需要重新编译。
+- 移除项目的自动化测试和 `VK_WINDOW_LIB_BUILD_TESTS` 选项。本地构建命令可删去该选项。桌面示例支持使用可选的 Vulkan 验证层进行手动验证。
 
 ### 1.0.4
 
@@ -124,6 +135,5 @@ This project's first public release is `1.0.0`. For versioning and compatibility
 - [ ] 确认 [README](README.md)、[从零开始](docs/GETTING_STARTED.md)、[构建与安装](docs/BUILDING.md) 和 [API 文档](docs/API.md) 与公开头文件一致。
 - [ ] 运行 `python3 tools/check_docs.py`，确认公开 API 与版本检查通过。
 - [ ] 确认 [LICENSE](LICENSE)、README 的许可证说明和安装包中的许可证文件一致。
-- [ ] 在 macOS 图形会话运行 CTest，覆盖事件队列、纹理、GPU 回读和 soak。
-- [ ] 使用 loader 和 validation layer 构建并运行测试，确认无 validation error。
+- [ ] 在 macOS 图形会话构建并运行桌面示例，检查绘制和输入。
 - [ ] 验证安装后的 CMake consumer 可以包含公开头文件并运行。

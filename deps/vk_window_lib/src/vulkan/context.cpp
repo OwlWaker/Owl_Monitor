@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -7,7 +8,9 @@
 #include <memory>
 #include <optional>
 #include <string_view>
+#include <type_traits>
 #include <utility>
+#include <variant>
 #include <vector>
 
 #include <vk_window_lib/drawing.hpp>
@@ -98,7 +101,7 @@ VulkanContext::VulkanContext(void* native_window, bool transparent, bool vsync, 
 
     // Each window still needs its own Metal surface.
     auto& swapchain = state.swapchain_resources;
-    const VkInstance instance = device.GetHandles().instance;
+    const VkInstance instance = device.GetInstance();
     swapchain.AttachWindow(instance, native_window);
     const VkSurfaceKHR surface = swapchain.GetSurface();
 
@@ -109,12 +112,12 @@ VulkanContext::VulkanContext(void* native_window, bool transparent, bool vsync, 
         device.CreateDevice(physical, queue_family);
         device.CreateFontDescriptors();
         shared.InitializeUploads();
-        shared.pipelines.Initialize(device.GetDevice(), kCanvasFormat, device.GetHandles().font_set_layout);
+        shared.pipelines.Initialize(device.GetDevice(), kCanvasFormat, device.GetFontSetLayout());
     }
     else
     {
         // A reused device must also support presentation to the new window's surface.
-        swapchain.SetPresentMode(ChoosePresentMode(device.GetPhysicalDevice(), device.GetHandles().queue_family, surface, vsync));
+        swapchain.SetPresentMode(ChoosePresentMode(device.GetPhysicalDevice(), device.GetSharedQueueFamily(), surface, vsync));
     }
     state.InitializeQueue(device.AcquireQueue(surface));
     state.frames.Initialize(device, state.GetQueueFamily());
@@ -232,13 +235,13 @@ try
 
     if (s.frames.IsActive()) throw UsageError("BeginFrame called while a frame is active");
 
-    const PipelineSet pipelines = s.shared->pipelines.GetPipelines();
+    const VkRenderPass render_pass = s.shared->pipelines.GetRenderPass();
     auto& swapchain = s.swapchain_resources;
     auto& device = *s.shared->device_resources;
 
     if (requested && !swapchain.CanRedrawRegion()) return std::nullopt;
 
-    if (!swapchain.PrepareForAcquire(device, s.GetQueue(), pipelines.render_pass)) return std::nullopt;
+    if (!swapchain.PrepareForAcquire(device, s.GetQueue(), render_pass)) return std::nullopt;
 
     const PixelSize size = GetPixelSize();
     PixelRegion region{0, 0, size.width, size.height};
@@ -275,7 +278,7 @@ try
     const VkClearValue clear{};
     VkRenderPassBeginInfo pass{};
     pass.sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO;
-    pass.renderPass = pipelines.render_pass;
+    pass.renderPass = render_pass;
     pass.framebuffer = canvas.framebuffer;
     pass.renderArea = ToVulkanRect(region);
     pass.clearValueCount = 1;
@@ -416,32 +419,15 @@ static void DrawGeometry(VulkanContextState& s, VkPipeline pipeline, VkPipelineL
                            push, push_size);
 }
 
-static void DrawShapeGeometry(VulkanContextState& s, const ShapeVertex* vertices, std::size_t vertex_bytes, int vertex_count,
-                              const ShapeUniform& uniform)
+static void DrawShapeGeometry(VulkanContextState& s, const std::array<ShapeVertex, 4>& corners, const ShapeUniform& uniform)
 {
-    const PipelineSet pipelines = s.shared->pipelines.GetPipelines();
-    DrawGeometry(s, pipelines.shape_pipeline, pipelines.shape_layout, VK_NULL_HANDLE, vertices, vertex_bytes, vertex_count, &uniform,
+    const ShapeVertex vertices[]{corners[0], corners[1], corners[2], corners[0], corners[2], corners[3]};
+    const auto& pipelines = s.shared->pipelines;
+    DrawGeometry(s, pipelines.GetShapePipeline(), pipelines.GetShapeLayout(), VK_NULL_HANDLE, vertices, sizeof(vertices), 6, &uniform,
                  sizeof(uniform));
 }
 
-static ShapeVertex MakeShapeVertex(const Transform2D& transform, Point local)
-{
-    const auto screen = transform.ToTransformed(local);
-    return {local.x, local.y, screen.x, screen.y};
-}
-
-static void FillShapeVertices(ShapeVertex (&vertices)[6], const Transform2D& transform, Rect coverage)
-{
-    const auto corners = GetRectCorners(coverage);
-    vertices[0] = MakeShapeVertex(transform, corners[0]);
-    vertices[1] = MakeShapeVertex(transform, corners[1]);
-    vertices[2] = MakeShapeVertex(transform, corners[2]);
-    vertices[3] = vertices[0];
-    vertices[4] = vertices[2];
-    vertices[5] = MakeShapeVertex(transform, corners[3]);
-}
-
-static void DrawRectCommand(VulkanContextState& s, const DrawCommand& command)
+static void Draw(VulkanContextState& s, const RectCommand& command)
 {
     const Rect rect = command.rect;
 
@@ -457,12 +443,10 @@ static void DrawRectCommand(VulkanContextState& s, const DrawCommand& command)
     uniform.border_width = command.border_width;
     uniform.mode = ShapeMode::Rect;
 
-    ShapeVertex vertices[6];
-    FillShapeVertices(vertices, command.transform, command.coverage_bounds);
-    DrawShapeGeometry(s, vertices, sizeof(vertices), 6, uniform);
+    DrawShapeGeometry(s, command.corners, uniform);
 }
 
-static void DrawShadowCommand(VulkanContextState& s, const DrawCommand& command)
+static void Draw(VulkanContextState& s, const ShadowCommand& command)
 {
     const Rect rect = command.rect;
 
@@ -477,12 +461,10 @@ static void DrawShadowCommand(VulkanContextState& s, const DrawCommand& command)
     uniform.shadow_spread = command.spread;
     uniform.mode = ShapeMode::Shadow;
 
-    ShapeVertex vertices[6];
-    FillShapeVertices(vertices, command.transform, command.coverage_bounds);
-    DrawShapeGeometry(s, vertices, sizeof(vertices), 6, uniform);
+    DrawShapeGeometry(s, command.corners, uniform);
 }
 
-static void DrawLineCommand(VulkanContextState& s, const DrawCommand& command)
+static void Draw(VulkanContextState& s, const LineCommand& command)
 {
     if (command.thickness <= 0.0f) return;
 
@@ -494,18 +476,16 @@ static void DrawLineCommand(VulkanContextState& s, const DrawCommand& command)
     uniform.thickness = command.thickness;
     uniform.mode = ShapeMode::Line;
 
-    ShapeVertex vertices[6];
-    FillShapeVertices(vertices, command.transform, command.coverage_bounds);
-    DrawShapeGeometry(s, vertices, sizeof(vertices), 6, uniform);
+    DrawShapeGeometry(s, command.corners, uniform);
 }
 
-static void DrawTextCommand(VulkanContextState& s, const DrawCommand& command)
+static void Draw(VulkanContextState& s, const TextCommand& command)
 {
-    if (!command.texture || command.text_vertices.empty()) return;
+    if (!command.texture || command.vertices.empty()) return;
 
     if (command.texture->device_owner != s.shared->device_resources) throw UsageError("Texture belongs to a different Vulkan device");
 
-    if (command.text_vertices.size() > static_cast<std::size_t>(std::numeric_limits<int>::max()))
+    if (command.vertices.size() > static_cast<std::size_t>(std::numeric_limits<int>::max()))
     {
         throw UsageError("Too many vertices in a single draw");
     }
@@ -513,13 +493,13 @@ static void DrawTextCommand(VulkanContextState& s, const DrawCommand& command)
     TextUniform uniform{};
     uniform.resolution = s.frames.GetResolution();
     uniform.text_color = ToVulkanColor(command.color);
-    const PipelineSet pipelines = s.shared->pipelines.GetPipelines();
+    const auto& pipelines = s.shared->pipelines;
     s.frames.RetainTexture(command.texture);
-    DrawGeometry(s, pipelines.font_pipeline, pipelines.font_layout, command.texture->set.Get(), command.text_vertices.data(),
-                 command.text_vertices.size() * sizeof(TextureVertex), static_cast<int>(command.text_vertices.size()), &uniform, sizeof(uniform));
+    DrawGeometry(s, pipelines.GetFontPipeline(), pipelines.GetFontLayout(), command.texture->set.Get(), command.vertices.data(),
+                 command.vertices.size() * sizeof(TextureVertex), static_cast<int>(command.vertices.size()), &uniform, sizeof(uniform));
 }
 
-static void DrawTextureCommand(VulkanContextState& s, const DrawCommand& command)
+static void Draw(VulkanContextState& s, const TextureCommand& command)
 {
     if (!command.texture) return;
 
@@ -533,32 +513,32 @@ static void DrawTextureCommand(VulkanContextState& s, const DrawCommand& command
 
     if (command.nearest) uniform.use_nearest = 1.0f;
 
-    const PipelineSet pipelines = s.shared->pipelines.GetPipelines();
+    const auto& pipelines = s.shared->pipelines;
     s.frames.RetainTexture(command.texture);
-    DrawGeometry(s, pipelines.texture_pipeline, pipelines.font_layout, command.texture->set.Get(), command.texture_quad.data(),
-                 sizeof(command.texture_quad), 6, &uniform, sizeof(uniform));
+    DrawGeometry(s, pipelines.GetTexturePipeline(), pipelines.GetFontLayout(), command.texture->set.Get(), command.vertices.data(),
+                 sizeof(command.vertices), 6, &uniform, sizeof(uniform));
 }
 
-static void DrawMeshCommand(VulkanContextState& s, const DrawCommand& command)
+static void Draw(VulkanContextState& s, const MeshCommand& command)
 {
-    if (command.mesh.empty()) return;
+    if (command.vertices.empty()) return;
 
-    if (command.mesh.size() % 3 != 0 || command.mesh.size() > static_cast<std::size_t>(std::numeric_limits<int>::max()))
+    if (command.vertices.size() % 3 != 0 || command.vertices.size() > static_cast<std::size_t>(std::numeric_limits<int>::max()))
     {
         throw UsageError("Invalid triangle mesh size");
     }
     CoverageUniform uniform{};
     uniform.resolution = s.frames.GetResolution();
     uniform.color = ToVulkanColor(command.color);
-    const PipelineSet pipelines = s.shared->pipelines.GetPipelines();
-    DrawGeometry(s, pipelines.coverage_pipeline, pipelines.shape_layout, VK_NULL_HANDLE, command.mesh.data(),
-                 command.mesh.size() * sizeof(CoverageVertex), static_cast<int>(command.mesh.size()), &uniform, sizeof(uniform));
+    const auto& pipelines = s.shared->pipelines;
+    DrawGeometry(s, pipelines.GetCoveragePipeline(), pipelines.GetShapeLayout(), VK_NULL_HANDLE, command.vertices.data(),
+                 command.vertices.size() * sizeof(CoverageVertex), static_cast<int>(command.vertices.size()), &uniform, sizeof(uniform));
 }
 
-static void ClearCommand(VulkanContextState& s, PixelRegion region)
+static void Draw(VulkanContextState& s, const ClearCommand& command)
 {
     VkClearRect clear_rect{};
-    clear_rect.rect = ToVulkanRect(region);
+    clear_rect.rect = ToVulkanRect(command.region);
     clear_rect.baseArrayLayer = 0;
     clear_rect.layerCount = 1;
     VkClearAttachment attachment{};
@@ -576,24 +556,17 @@ void VulkanContext::ExecuteDrawList(const DrawList& list)
     s.RequireUsable();
     for (const auto& command : list.GetCommands())
     {
-        if (command.op == DrawOp::Clear)
-        {
-            ClearCommand(s, command.clear_region);
-            continue;
-        }
-        if (command.scissor.width <= 0 || command.scissor.height <= 0) continue;
+        std::visit(
+            [&](const auto& payload) {
+                if constexpr (!std::is_same_v<std::decay_t<decltype(payload)>, ClearCommand>)
+                {
+                    if (command.scissor.width <= 0 || command.scissor.height <= 0) return;
 
-        s.frames.SetScissor(ToVulkanRect(command.scissor));
-        switch (command.op)
-        {
-        case DrawOp::Clear: break;
-        case DrawOp::Rect: DrawRectCommand(s, command); break;
-        case DrawOp::Shadow: DrawShadowCommand(s, command); break;
-        case DrawOp::Line: DrawLineCommand(s, command); break;
-        case DrawOp::Text: DrawTextCommand(s, command); break;
-        case DrawOp::Mesh: DrawMeshCommand(s, command); break;
-        case DrawOp::Texture: DrawTextureCommand(s, command); break;
-        }
+                    s.frames.SetScissor(ToVulkanRect(command.scissor));
+                }
+                Draw(s, payload);
+            },
+            command.payload);
     }
 }
 

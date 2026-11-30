@@ -26,15 +26,6 @@ static PixelRegion IntersectRegions(PixelRegion first, PixelRegion second)
     return {left, top, std::max(0, right - left), std::max(0, bottom - top)};
 }
 
-static Rect IntersectRects(Rect first, Rect second)
-{
-    const float left = std::max(first.x, second.x);
-    const float top = std::max(first.y, second.y);
-    const float right = std::min(first.GetRight(), second.GetRight());
-    const float bottom = std::min(first.GetBottom(), second.GetBottom());
-    return {left, top, std::max(0.0f, right - left), std::max(0.0f, bottom - top)};
-}
-
 static float GetMaxCornerRadius(Rect rect)
 {
     return std::max(0.0f, std::min(rect.w, rect.h) * 0.5f);
@@ -77,11 +68,6 @@ void Renderer::RequireIdle(std::string_view operation) const
     }
 }
 
-void Renderer::SyncListState()
-{
-    list_.SetState(transform_, frame_scissor_);
-}
-
 template <class Operation, class... Args> void Renderer::RecordDrawing(Operation operation, Args&&... args)
 {
     RequireActiveFrame();
@@ -115,7 +101,6 @@ void Renderer::PrepareFrame(PixelSize size, PixelRegion region)
     scissor_stack_.clear();
     list_.Reset();
     ClearTransforms();
-    SyncListState();
 }
 
 void Renderer::Cancel() noexcept
@@ -137,7 +122,7 @@ bool Renderer::Redraw(Color background, bool can_present, std::optional<LogicalR
     RequireColor(background);
     std::optional<FramebufferRect> requested;
 
-    if (region) requested = FramebufferRect{ToFramebufferRegion(*region)};
+    if (region) requested = ToFramebufferRegion(*region);
 
     if (!can_present) return false;
 
@@ -214,12 +199,10 @@ Rect Renderer::ToFramebuffer(LogicalRect rect) const
     return {x * display_scale_, y * display_scale_, width * display_scale_, height * display_scale_};
 }
 
-Rect Renderer::ToFramebufferRegion(LogicalRect rect) const
+FramebufferRect Renderer::ToFramebufferRegion(LogicalRect rect) const
 {
     RequireRegion(rect.value);
-    const auto pixels = ToFramebuffer(rect);
-    RequireRect(pixels);
-    return pixels;
+    return FramebufferRect{ToFramebuffer(rect)};
 }
 
 CornerRadii Renderer::ToPixelRadii(CornerRadii radii) const
@@ -279,42 +262,25 @@ static Transform2D ToPixelTransform(const Transform2D& transform, float scale)
 void Renderer::PushTransform(const Transform2D& transform)
 {
     RequireActiveFrame();
-    PushPixelTransform(ToPixelTransform(transform, display_scale_));
-}
-
-void Renderer::PushPixelTransform(const Transform2D& transform)
-{
-    const auto next = transform_ * transform;
+    const auto next = transform_ * ToPixelTransform(transform, display_scale_);
     transform_stack_.push_back(transform_);
     transform_ = next;
-    SyncListState();
 }
 
 void Renderer::PopTransform()
 {
     RequireActiveFrame();
-    PopPixelTransform();
-}
 
-void Renderer::PopPixelTransform()
-{
     if (transform_stack_.empty()) throw UsageError("PopTransform called without PushTransform");
 
     transform_ = transform_stack_.back();
     transform_stack_.pop_back();
-    SyncListState();
 }
 
 void Renderer::ResetTransform()
 {
     RequireActiveFrame();
-    ResetPixelTransform();
-}
-
-void Renderer::ResetPixelTransform()
-{
     ClearTransforms();
-    SyncListState();
 }
 
 Transform2D Renderer::GetTransform() const
@@ -329,23 +295,23 @@ Transform2D Renderer::GetTransform() const
 void Window::SetScissor(Rect rect)
 {
     Renderer& renderer = impl_->renderer;
-    renderer.RecordScissor(FramebufferRect{renderer.ToFramebufferRegion(LogicalRect{rect})});
+    const auto pixels = renderer.ToFramebufferRegion(LogicalRect{rect});
+    renderer.RequireActiveFrame();
+    renderer.frame_scissor_ = renderer.ClipToFrame(pixels);
 }
 
 void Renderer::ClearScissor()
 {
     RequireActiveFrame();
     frame_scissor_ = frame_region_;
-    SyncListState();
 }
 
 void Renderer::PushScissor(LogicalRect input)
 {
     RequireActiveFrame();
-    const Rect rect = ToFramebufferRegion(input);
-    const Rect current = ToRect(frame_scissor_);
-    scissor_stack_.push_back(current);
-    RecordScissor(FramebufferRect{IntersectRects(rect, current)});
+    const auto pixels = ToClippedPixelRegion(ToFramebufferRegion(input), frame_size_);
+    scissor_stack_.push_back(frame_scissor_);
+    frame_scissor_ = IntersectRegions(pixels, frame_scissor_);
 }
 
 void Renderer::PopScissor()
@@ -354,25 +320,18 @@ void Renderer::PopScissor()
 
     if (scissor_stack_.empty()) throw UsageError("PopScissor called without a matching PushScissor");
 
-    const Rect previous = scissor_stack_.back();
+    frame_scissor_ = scissor_stack_.back();
     scissor_stack_.pop_back();
-    RecordScissor(FramebufferRect{previous});
 }
 
-void Renderer::RecordScissor(FramebufferRect input)
+PixelRegion Renderer::ClipToFrame(FramebufferRect rect) const
 {
-    RequireActiveFrame();
-    RequireRect(input.value);
-    frame_scissor_ = IntersectRegions(ToClippedPixelRegion(input, frame_size_), frame_region_);
-    SyncListState();
+    return IntersectRegions(ToClippedPixelRegion(rect, frame_size_), frame_region_);
 }
 
-void Renderer::RecordClear(Rect rect)
+void Renderer::RecordClear(FramebufferRect rect)
 {
-    RequireActiveFrame();
-    RequireRect(rect);
-
-    list_.Clear(IntersectRegions(ToClippedPixelRegion(FramebufferRect{rect}, frame_size_), frame_region_));
+    list_.Clear(ClipToFrame(rect));
 }
 
 void Window::ClearRect(Rect rect)
@@ -493,8 +452,7 @@ void Renderer::RecordRect(Rect input, CornerRadii radii, Color fill, Color borde
 
     ClampRadii(rect, radii);
     border_width = std::clamp(border_width, 0.0f, GetMaxCornerRadius(rect));
-    SyncListState();
-    list_.DrawRect(rect, radii, fill, border, border_width);
+    list_.DrawRect(rect, radii, fill, border, border_width, transform_, frame_scissor_);
 }
 
 void Renderer::RecordShadow(Rect input, CornerRadii radii, Color color, float spread)
@@ -512,8 +470,7 @@ void Renderer::RecordShadow(Rect input, CornerRadii radii, Color color, float sp
     if (rect.w <= 0.0f || rect.h <= 0.0f) return;
 
     ClampRadii(rect, radii);
-    SyncListState();
-    list_.DrawShadow(rect, radii, color, spread);
+    list_.DrawShadow(rect, radii, color, spread, transform_, frame_scissor_);
 }
 
 void Renderer::RecordTriangle(Point first, Point second, Point third, Color color)
@@ -533,8 +490,7 @@ void Renderer::RecordTriangle(Point first, Point second, Point third, Color colo
 
     if (coverage.empty()) return;
 
-    SyncListState();
-    list_.DrawMesh(std::move(coverage), color);
+    list_.DrawMesh(std::move(coverage), color, frame_scissor_);
 }
 
 void Renderer::RecordLine(Point from, Point to, Color color, float thickness)
@@ -547,8 +503,7 @@ void Renderer::RecordLine(Point from, Point to, Color color, float thickness)
 
     if (thickness <= 0.0f || color.a <= 0.0f) return;
 
-    SyncListState();
-    list_.DrawLine(from, to, color, thickness);
+    list_.DrawLine(from, to, color, thickness, transform_, frame_scissor_);
 }
 
 void Window::DrawText(Rect rect, std::string_view text, Color color, float font_size, TextAlign align, float line_spacing)
@@ -582,7 +537,6 @@ void Renderer::RecordText(Rect alignment_rect, std::string_view text, Color colo
     // Accumulate baselines in double and round each line to avoid accumulating line-spacing error.
     const double baseline_step = double(SumLineMetrics(metrics)) * line_spacing;
     double baseline_y = double(alignment_rect.y) + metrics.ascent;
-    SyncListState();
     for (const auto& layout : lines)
     {
         if (layout)
@@ -599,7 +553,7 @@ void Renderer::RecordText(Rect alignment_rect, std::string_view text, Color colo
             const Point line_origin{origin_x, ToTransformFloat(std::round(baseline_y))};
             for (auto& run : font.BuildLineRuns(pixel_size, line_x - origin_x, *layout))
             {
-                list_.DrawText(std::move(run.texture), std::move(run.vertices), color, line_origin);
+                list_.DrawText(std::move(run.texture), std::move(run.vertices), color, line_origin, transform_, frame_scissor_);
             }
         }
         baseline_y += baseline_step;
@@ -673,8 +627,7 @@ void Renderer::RecordTexture(Rect destination, const Texture& texture, std::opti
     const std::array<TextureVertex, 6> vertices{TextureVertex{rotated[0].x, rotated[0].y, u0, v0}, TextureVertex{rotated[1].x, rotated[1].y, u1, v0},
                                                 TextureVertex{rotated[2].x, rotated[2].y, u1, v1}, TextureVertex{rotated[0].x, rotated[0].y, u0, v0},
                                                 TextureVertex{rotated[2].x, rotated[2].y, u1, v1}, TextureVertex{rotated[3].x, rotated[3].y, u0, v1}};
-    SyncListState();
-    list_.DrawTexture(texture.resource_, vertices, nearest, tint);
+    list_.DrawTexture(texture.resource_, vertices, nearest, tint, transform_, frame_scissor_);
 }
 
 void Renderer::CacheText(std::string_view text, float font_size)
