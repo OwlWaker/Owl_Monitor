@@ -1,30 +1,33 @@
 #pragma once
 
 #include <string>
+#include <vector>
 
 #include <vk_window_lib/application.hpp>
 
 namespace input
 {
 
-struct KeyEvents
+enum class EditAction
 {
-    // Text and key counts accumulate until the next input poll.
-    std::string typed;
-    int backspace = 0;
-    int del = 0;
-    int left = 0;
-    int right = 0;
-    bool home = false;
-    bool end = false;
-    bool escape = false;
-    bool enter = false;
-
-    bool Any() const
-    {
-        return !typed.empty() || backspace != 0 || del != 0 || left != 0 || right != 0 || home || end || escape || enter;
-    }
+    InsertText,
+    Backspace,
+    Delete,
+    Left,
+    Right,
+    Home,
+    End,
+    Escape,
+    Enter
 };
+
+struct EditEvent
+{
+    EditAction action;
+    std::string text{};
+};
+
+using KeyEvents = std::vector<EditEvent>;
 
 class InputState
 {

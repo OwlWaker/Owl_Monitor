@@ -127,7 +127,7 @@ Sampler::Sampler()
     prev_disk_time_ = NowSeconds();
 }
 
-bool Sampler::SampleOverview(Overview& out)
+void Sampler::SampleOverview(Overview& out)
 {
     const double now = NowSeconds();
 
@@ -174,7 +174,6 @@ bool Sampler::SampleOverview(Overview& out)
             out.disk_free = (double)fs.f_bavail * (double)fs.f_bsize;
         }
     }
-    return true;
 }
 
 bool Sampler::SampleCores(std::vector<double>& out)
@@ -377,7 +376,7 @@ std::string PciGpuName()
 
 }
 
-bool SampleCpuInfo(CpuInfo& out)
+void SampleCpuInfo(CpuInfo& out)
 {
 
     SysctlString("machdep.cpu.brand_string", out.model);
@@ -416,10 +415,9 @@ bool SampleCpuInfo(CpuInfo& out)
     out.cache.l1d = (double)l1d;
     out.cache.l2 = (double)l2;
     out.cache.l3 = (double)l3;
-    return true;
 }
 
-bool SampleGpuInfo(GpuInfo& out)
+void SampleGpuInfo(GpuInfo& out)
 {
     const int agx_cores = AppleGpuCoreCount();
     std::string name = PciGpuName();
@@ -457,7 +455,6 @@ bool SampleGpuInfo(GpuInfo& out)
     int64_t mem = 0;
     SysctlI64("hw.memsize", mem);
     out.mem_bytes = (double)mem;
-    return true;
 }
 
 double SampleGpuUtilization()

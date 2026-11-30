@@ -16,15 +16,11 @@ int main()
         Window window(CreateWindowOptions());
         TaskManager task_manager(window);
 
-        const auto draw = [&](UiFrame ui) {
-            task_manager.DrawFrame(ui);
-        };
-
         task_manager.Resize(window.GetSize());
         window.SetLiveResizeCallback([&] {
             task_manager.Resize(window.GetSize());
             const Point mouse = window.GetMousePosition();
-            draw({mouse.x, mouse.y});
+            task_manager.DrawFrame({mouse.x, mouse.y});
         });
 
         window.Show();
@@ -86,7 +82,7 @@ int main()
 
                 else mouse = window.GetMousePosition();
 
-                draw({mouse.x, mouse.y, click.has_value()});
+                task_manager.DrawFrame({mouse.x, mouse.y, click.has_value()});
                 need_redraw = window.NeedsPresentationRetry();
                 if (need_redraw) application.WaitEvents(0.016);
             }

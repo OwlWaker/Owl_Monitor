@@ -83,7 +83,7 @@ class Sampler
     Sampler(const Sampler&) = delete;
     Sampler& operator=(const Sampler&) = delete;
 
-    bool SampleOverview(Overview& out);
+    void SampleOverview(Overview& out);
     bool SampleCores(std::vector<double>& out);
     bool SampleProcs(std::vector<ProcInfo>& out);
 
@@ -135,8 +135,8 @@ struct GpuInfo
     double mem_bytes = 0;
 };
 
-bool SampleCpuInfo(CpuInfo& out);
-bool SampleGpuInfo(GpuInfo& out);
+void SampleCpuInfo(CpuInfo& out);
+void SampleGpuInfo(GpuInfo& out);
 
 double SampleGpuUtilization();
 

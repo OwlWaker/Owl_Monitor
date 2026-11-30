@@ -76,8 +76,6 @@ struct UiFrame
     float mx = 0, my = 0;
     bool pressed = false;
     bool clicked = false;
-    int next_id = 0;
-    int hover_id = -1;
 };
 
 struct UiHit
@@ -104,8 +102,14 @@ struct SearchBoxState
     bool caret_on = true;
 };
 
-bool DrawSearchBox(Frame& r, UiFrame& ui, RectF box, const std::string& text, const std::string& placeholder, SearchBoxState& st);
-bool SearchBoxApplyKeys(const input::KeyEvents& keys, std::string& text, SearchBoxState& st);
+struct SearchBoxEdit
+{
+    bool redraw = false;
+    bool text_changed = false;
+};
+
+void DrawSearchBox(Frame& r, RectF box, std::string_view query, std::string_view placeholder, const SearchBoxState& st);
+SearchBoxEdit SearchBoxApplyKeys(const input::KeyEvents& keys, std::string& text, SearchBoxState& st);
 bool SearchBoxTick(SearchBoxState& st, float dt);
 
 // Shared page and card geometry.
@@ -126,22 +130,6 @@ std::vector<RectF> LayoutCards(const RectF& content, const std::vector<float>& h
 float CardHeight(int rows, float row_h);
 void DrawPageTitle(Frame& r, const RectF& content, const char* zh, const char* en);
 
-// Overview chart renderer.
-struct Charts
-{
-    History& hist;
-
-    explicit Charts(History& h) : hist(h) {}
-
-    void DrawCoreGrid(Frame& r, RectF area, int s_cores, int p_cores, int e_cores);
-    void DrawAreaLine(Frame& r, RectF box, const std::vector<float>& data, Color line);
-    void DrawRateLine(Frame& r, RectF box, const std::vector<float>& data, Color line, float max_value);
-    void DrawRefLines(Frame& r, RectF box);
-
-  private:
-    void DrawCoreBox(Frame& r, RectF box, int core_index, Color c);
-};
-
 struct UiLayout
 {
     RectF content;
@@ -155,8 +143,6 @@ struct UiLayout
     void Compute(float w, float h);
 };
 
-class TaskManager;
-
 enum class Device
 {
     Cpu,
@@ -166,73 +152,9 @@ enum class Device
     Count
 };
 
-struct OverviewPanel
-{
-    TaskManager& owner_;
-
-    explicit OverviewPanel(TaskManager& o) : owner_(o) {}
-
-    void Draw(Frame& r, UiFrame& ui);
-
-  private:
-    void DrawDeviceList(Frame& r, UiFrame& ui, RectF list);
-    void DrawCpuDetail(Frame& r, RectF rc);
-    void DrawMemoryDetail(Frame& r, RectF rc);
-    void DrawDiskDetail(Frame& r, RectF rc);
-    void DrawGpuDetail(Frame& r, RectF rc);
-};
-
-struct ProcessesPanel
-{
-    TaskManager& owner_;
-
-    explicit ProcessesPanel(TaskManager& o) : owner_(o) {}
-
-    void Draw(Frame& r, UiFrame& ui);
-
-  private:
-    struct Group
-    {
-        const std::vector<int>& process_indices;
-        bool& is_open;
-        std::string_view label;
-    };
-
-    void DrawHeader(Frame& r, UiFrame& ui);
-    void DrawTotalRow(Frame& r, double disk);
-    void DrawProcessGroup(Frame& r, UiFrame& ui, RectF list, bool pointer_over_list, float& y, const Group& group,
-                          const owl_detail::ProcessTableData& table_data);
-    void DrawProcessRow(Frame& r, UiFrame& ui, const sys::ProcInfo& process, int index, float y, bool pointer_over_list,
-                        const owl_detail::ProcessTableData& table_data);
-    void DrawScrollBar(Frame& r, RectF list, float content_h);
-};
-
-struct SettingsPanel
-{
-    TaskManager& owner_;
-
-    explicit SettingsPanel(TaskManager& o) : owner_(o) {}
-
-    void Draw(Frame& r, UiFrame& ui);
-};
-
-struct AboutPanel
-{
-    TaskManager& owner_;
-
-    explicit AboutPanel(TaskManager& o) : owner_(o) {}
-
-    void Draw(Frame& r, UiFrame& ui);
-};
-
 // Owns application state and coordinates sampling, input, and page rendering.
 class TaskManager
 {
-    friend struct OverviewPanel;
-    friend struct ProcessesPanel;
-    friend struct SettingsPanel;
-    friend struct AboutPanel;
-
   public:
     explicit TaskManager(vk_window_lib::Window& window);
     ~TaskManager() = default;
@@ -254,11 +176,36 @@ class TaskManager
         About
     };
 
-    bool DrawContents(Frame& r, UiFrame& ui);
-    void DrawNavigation(Frame& r, UiFrame& ui);
+    void DrawContents(Frame& r, UiFrame& ui);
+    void DrawNavigation(Frame& r, const UiFrame& ui);
     void DrawTitleBar(Frame& r);
-    bool DrawSearchField(Frame& r, UiFrame& ui);
     void DrawEndButton(Frame& r, UiFrame& ui);
+
+    void DrawOverview(Frame& r, UiFrame& ui);
+    void DrawDeviceList(Frame& r, UiFrame& ui, RectF list);
+    void DrawCpuDetail(Frame& r, RectF rc);
+    void DrawMemoryDetail(Frame& r, RectF rc);
+    void DrawDiskDetail(Frame& r, RectF rc);
+    void DrawGpuDetail(Frame& r, RectF rc);
+
+    struct ProcessGroup
+    {
+        const std::vector<int>& process_indices;
+        bool& is_open;
+        std::string_view label;
+    };
+
+    void DrawProcesses(Frame& r, UiFrame& ui);
+    void DrawProcessHeader(Frame& r, UiFrame& ui);
+    void DrawProcessTotalRow(Frame& r, double disk);
+    void DrawProcessGroup(Frame& r, UiFrame& ui, RectF list, bool pointer_over_list, float& y, const ProcessGroup& group,
+                          const owl_detail::ProcessTableData& table_data);
+    void DrawProcessRow(Frame& r, UiFrame& ui, const sys::ProcInfo& process, int index, float y, bool pointer_over_list,
+                        const owl_detail::ProcessTableData& table_data);
+    void DrawProcessScrollBar(Frame& r, RectF list, float content_h);
+    void DrawSettings(Frame& r, UiFrame& ui);
+    void DrawAbout(Frame& r, UiFrame& ui);
+
     bool HasLiquidGlass() const;
     void SetLiquidGlass(bool enabled);
 
@@ -283,7 +230,6 @@ class TaskManager
     std::string end_msg_;
     sys::ProcessIdentity end_process_;
     sys::ProcessIdentity pending_process_;
-    int last_hover_id_ = -1;
     bool redraw_request_ = false;
     float pending_timer_ = 0;
     float refresh_timer_ = 0;
@@ -331,9 +277,4 @@ class TaskManager
     sys::CpuInfo cpu_;
     sys::GpuInfo gpu_;
     History hist_;
-    Charts charts_{hist_};
-    OverviewPanel overview_panel_{*this};
-    ProcessesPanel processes_panel_{*this};
-    SettingsPanel settings_panel_{*this};
-    AboutPanel about_panel_{*this};
 };

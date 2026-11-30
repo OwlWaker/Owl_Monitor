@@ -3,7 +3,7 @@
 #include <cmath>
 #include <cstddef>
 #include <string>
-#include <utility>
+#include <string_view>
 #include <vector>
 
 #include "ui_internal.hpp"
@@ -124,12 +124,156 @@ void DrawChartLabels(Frame& r, RectF box, std::string_view history, const std::s
     DrawTextInRect(r, {box.GetRight() - 30, box.GetBottom() + 2, 30, 16}, "0", 11, r.palette.muted, TextAlign::Right);
 }
 
-void DrawChartBlock(Frame& r, Charts& charts, RectF box, const std::vector<float>& data, Color color, std::string_view history,
+constexpr float kChartPadX = 2.0f;
+constexpr float kChartPadY = 2.0f;
+
+void DrawLineChart(Frame& r, RectF box, const std::vector<float>& data, Color line, float max_value = 100.0f)
+{
+    const int n = (int)data.size();
+    const float w = box.w - kChartPadX * 2;
+    const float max_h = box.h - kChartPadY * 2;
+
+    if (n <= 0 || w <= 0 || max_h <= 0) return;
+
+    if (max_value <= 0.0f) max_value = 1.0f;
+
+    const float x0 = box.x + kChartPadX;
+    const float bottom = box.GetBottom() - kChartPadY;
+    const int cols = std::max(1, (int)w);
+    const int used_cols = std::max(1, (int)std::ceil((float)(n - 1) / (float)(History::kHist - 1) * (float)cols));
+    const int left_gap = std::max(0, cols - used_cols);
+    const Color fill = WithAlpha(line, 0.16f);
+    const auto to_y = [&](float value) { return bottom - std::clamp(value / max_value, 0.0f, 1.0f) * max_h; };
+    for (int px = left_gap; px < cols; ++px)
+    {
+        const float fx = (float)(px - left_gap) / (float)std::max(1, used_cols - 1) * (float)(n - 1);
+        const int i0 = (int)fx;
+        const int i1 = std::min(i0 + 1, n - 1);
+        const float v = data[i0] + (data[i1] - data[i0]) * (fx - (float)i0);
+        const float y = to_y(v);
+        if (bottom - y > 0) r.DrawRect(RectF{x0 + (float)px, y, 1, bottom - y}, fill);
+    }
+
+    if (n == 1) r.DrawCircle({x0 + (float)left_gap, to_y(data.front())}, 1.0f, line);
+
+    for (int i = 1; i < n; ++i)
+    {
+        const float dx = (float)(used_cols - 1) / (float)(n - 1);
+        const float x = x0 + (float)left_gap + (float)i * dx;
+        r.DrawLine({x - dx, to_y(data[i - 1])}, {x, to_y(data[i])}, line, 1.35f);
+    }
+}
+
+void DrawRefLines(Frame& r, RectF box)
+{
+    const float x0 = box.x + kChartPadX;
+    const float line_w = box.w - kChartPadX * 2;
+    const float y0 = box.y + kChartPadY;
+    const float h = box.h - kChartPadY * 2;
+    if (line_w < 1.0f || h <= 0.0f) return;
+
+    const float bottom = box.GetBottom() - kChartPadY;
+    for (int p = 25; p <= 75; p += 25)
+    {
+        r.DrawRect(RectF{x0, bottom - (float)p * 0.01f * h, line_w, 1}, r.palette.grid);
+    }
+
+    const int columns = std::clamp((int)(line_w / 40), 2, 12);
+    for (int i = 1; i < columns; ++i)
+    {
+        r.DrawRect({x0 + line_w * (float)i / (float)columns, y0, 1, h}, r.palette.grid);
+    }
+}
+
+void DrawCoreBox(Frame& r, RectF box, const std::vector<float>* series, Color c)
+{
+    r.DrawRoundedRect(box, 4, r.palette.plot);
+
+    if (series)
+    {
+        DrawRefLines(r, box);
+        DrawLineChart(r, box, *series, c);
+    }
+    r.DrawRoundedOutline(box, 4, WithAlpha(c, 0.45f), 1);
+}
+
+void DrawCoreGrid(Frame& r, RectF area, const std::vector<std::vector<float>>& history, int s_cores, int p_cores, int e_cores)
+{
+    const int total_cores = s_cores + p_cores + e_cores;
+
+    if (total_cores <= 0 || area.w <= 0.0f || area.h <= 0.0f) return;
+
+    constexpr float kGap = 5.0f;
+    constexpr float kLevelGap = 8.0f;
+
+    struct Group
+    {
+        int count;
+        Color color;
+    };
+    const Group groups[] = {{s_cores, r.palette.purple}, {p_cores, r.palette.accent}, {e_cores, r.palette.green}};
+    const int max_columns = std::max({s_cores, p_cores, e_cores});
+    int group_count = 0;
+    for (const Group& group : groups)
+    {
+        if (group.count > 0) ++group_count;
+    }
+
+    float box = 0.0f;
+    int per_row = 1;
+    for (int columns = 1; columns <= max_columns; ++columns)
+    {
+        int rows = 0;
+        for (const Group& group : groups)
+        {
+            rows += (group.count + columns - 1) / columns;
+        }
+        const float bw = (area.w - (float)(columns - 1) * kGap) / (float)columns;
+        const float gaps = (float)(rows - group_count) * kGap + (float)(group_count - 1) * kLevelGap;
+        const float bh = (area.h - gaps) / (float)rows;
+        const float candidate = std::min({bw, bh, 72.0f});
+        if (candidate >= box)
+        {
+            box = candidate;
+            per_row = columns;
+        }
+    }
+
+    if (box < 6.0f) return;
+
+    float y = area.y;
+    std::size_t index = 0;
+    for (const Group& group : groups)
+    {
+        if (group.count == 0) continue;
+
+        int remain = group.count;
+        while (remain > 0)
+        {
+            const int count = std::min(per_row, remain);
+            float x = area.x;
+            for (int i = 0; i < count; ++i, ++index)
+            {
+                const std::vector<float>* series = nullptr;
+
+                if (index < history.size()) series = &history[index];
+
+                DrawCoreBox(r, RectF{x, y, box, box}, series, group.color);
+                x += box + kGap;
+            }
+            remain -= count;
+            y += box + kGap;
+        }
+        y += kLevelGap - kGap;
+    }
+}
+
+void DrawChartBlock(Frame& r, RectF box, const std::vector<float>& data, Color color, std::string_view history,
                     const std::string& peak)
 {
     r.DrawRoundedRect(box, 5, r.palette.plot);
-    charts.DrawRefLines(r, box);
-    charts.DrawAreaLine(r, box, data, color);
+    DrawRefLines(r, box);
+    DrawLineChart(r, box, data, color);
     r.DrawRoundedOutline(box, 5, r.palette.border, 1);
     DrawChartLabels(r, box, history, peak);
 }
@@ -163,15 +307,15 @@ float SeriesMax(const std::vector<float>& a, const std::vector<float>& b = {})
 }
 }
 
-void OverviewPanel::Draw(Frame& r, UiFrame& ui)
+void TaskManager::DrawOverview(Frame& r, UiFrame& ui)
 {
-    const RectF& content = owner_.layout_.content;
+    const RectF& content = layout_.content;
     const PageColumns columns = OverviewColumns(content);
     DrawPageTitle(r, content, "性能", "Performance");
 
     DrawDeviceList(r, ui, columns.list);
 
-    const Device dev = owner_.overview_dev_;
+    const Device dev = overview_dev_;
     std::string_view label;
     std::string value;
     switch (dev)
@@ -179,25 +323,25 @@ void OverviewPanel::Draw(Frame& r, UiFrame& ui)
     case Device::Cpu:
 
         label = "CPU";
-        value = owner_.cpu_.model;
+        value = cpu_.model;
         break;
 
     case Device::Memory:
 
         label = Tr("内存", "Memory");
-        value = FormatBytes(owner_.ov_.mem_total);
+        value = FormatBytes(ov_.mem_total);
         break;
 
     case Device::Disk:
 
         label = Tr("磁盘", "Disk");
-        value = FormatBytes(owner_.ov_.disk_total);
+        value = FormatBytes(ov_.disk_total);
         break;
 
     default:
 
         label = "GPU";
-        value = owner_.gpu_.name;
+        value = gpu_.name;
         break;
     }
     const RectF& detail = columns.detail;
@@ -215,11 +359,10 @@ void OverviewPanel::Draw(Frame& r, UiFrame& ui)
     }
 }
 
-void OverviewPanel::DrawDeviceList(Frame& r, UiFrame& ui, RectF list)
+void TaskManager::DrawDeviceList(Frame& r, UiFrame& ui, RectF list)
 {
-    auto& tm = owner_;
-    auto& hist = tm.hist_;
-    auto& ov = tm.ov_;
+    auto& hist = hist_;
+    auto& ov = ov_;
 
     float cpu_now = 0.0f;
     if (!hist.cpu_hist.empty()) cpu_now = hist.cpu_hist.back();
@@ -236,9 +379,9 @@ void OverviewPanel::DrawDeviceList(Frame& r, UiFrame& ui, RectF list)
         const RectF item = DeviceItem(list, index);
         const UiHit hit = UiTest(ui, item);
 
-        if (hit.click) tm.overview_dev_ = device.device;
+        if (hit.click) overview_dev_ = device.device;
 
-        const bool selected = tm.overview_dev_ == device.device;
+        const bool selected = overview_dev_ == device.device;
         if (selected)
         {
             r.DrawRoundedRect(item, 7, r.palette.selected, r.palette.border, 1);
@@ -261,14 +404,17 @@ void OverviewPanel::DrawDeviceList(Frame& r, UiFrame& ui, RectF list)
         const RectF mini{thumb.x + kMiniPadX, thumb.y + kMiniPadY, thumb.w - kMiniPadX * 2.0f, thumb.h - kMiniPadY * 2.0f};
         switch (device.device)
         {
-        case Device::Cpu: tm.charts_.DrawAreaLine(r, mini, hist.cpu_hist, r.palette.blue); break;
-        case Device::Memory: tm.charts_.DrawAreaLine(r, mini, hist.mem_hist, r.palette.purple); break;
-        case Device::Disk: {
+        case Device::Cpu: DrawLineChart(r, mini, hist.cpu_hist, r.palette.blue); break;
+        case Device::Memory: DrawLineChart(r, mini, hist.mem_hist, r.palette.purple); break;
+        case Device::Disk:
+        {
+
             const std::vector<float> disk = DiskTotalSeries(hist);
-            tm.charts_.DrawRateLine(r, mini, disk, r.palette.green, SeriesMax(disk));
+            DrawLineChart(r, mini, disk, r.palette.green, SeriesMax(disk));
             break;
+
         }
-        default: tm.charts_.DrawAreaLine(r, mini, hist.gpu_hist, r.palette.orange); break;
+        default: DrawLineChart(r, mini, hist.gpu_hist, r.palette.orange); break;
         }
 
         Color name_text = r.palette.secondary;
@@ -281,12 +427,11 @@ void OverviewPanel::DrawDeviceList(Frame& r, UiFrame& ui, RectF list)
     }
 }
 
-void OverviewPanel::DrawCpuDetail(Frame& r, RectF rc)
+void TaskManager::DrawCpuDetail(Frame& r, RectF rc)
 {
-    auto& tm = owner_;
-    const auto& cpu = tm.cpu_;
-    const auto& ov = tm.ov_;
-    const auto& hist = tm.hist_;
+    const auto& cpu = cpu_;
+    const auto& ov = ov_;
+    const auto& hist = hist_;
 
     const float stat_cell_h = kStatLabelH + kStatGap + kStatValueH;
     const float stats_height = 2.0f * stat_cell_h + kStatRowGap;
@@ -302,9 +447,9 @@ void OverviewPanel::DrawCpuDetail(Frame& r, RectF rc)
     const RectF grid{x, grid_top, width, std::max(0.0f, stats.y - grid_top - 10.0f)};
 
     DrawTextInRect(r, label_row, Tr("CPU 总体利用率", "Overall CPU utilization"), 13, r.palette.muted);
-    DrawChartBlock(r, tm.charts_, chart, hist.cpu_hist, r.palette.blue, ChartHistoryLabel(tm.settings_page_.perf_interval), "100%");
+    DrawChartBlock(r, chart, hist.cpu_hist, r.palette.blue, ChartHistoryLabel(settings_page_.perf_interval), "100%");
     DrawTextInRect(r, core_label_row, Tr("逻辑处理器", "Logical processors"), 13, r.palette.muted);
-    tm.charts_.DrawCoreGrid(r, grid, cpu.s_cores, cpu.p_cores, cpu.e_cores);
+    DrawCoreGrid(r, grid, hist.core_hist, cpu.s_cores, cpu.p_cores, cpu.e_cores);
 
     auto cell_at = [&](int row, int column) {
         const RectF row_rc{stats.x, stats.y + (float)row * (stat_cell_h + kStatRowGap), stats.w, stat_cell_h};
@@ -344,15 +489,14 @@ void OverviewPanel::DrawCpuDetail(Frame& r, RectF rc)
     DrawStatCell(r, cell_at(1, 3), core_label, core_count);
 }
 
-void OverviewPanel::DrawMemoryDetail(Frame& r, RectF rc)
+void TaskManager::DrawMemoryDetail(Frame& r, RectF rc)
 {
-    auto& tm = owner_;
-    const auto& ov = tm.ov_;
-    const auto& hist = tm.hist_;
+    const auto& ov = ov_;
+    const auto& hist = hist_;
     const DetailColumnRects c = DetailColumn(rc);
 
     DrawTextInRect(r, c.label, Tr("内存使用", "Memory usage"), 13, r.palette.muted);
-    DrawChartBlock(r, tm.charts_, c.usage, hist.mem_hist, r.palette.purple, ChartHistoryLabel(tm.settings_page_.perf_interval),
+    DrawChartBlock(r, c.usage, hist.mem_hist, r.palette.purple, ChartHistoryLabel(settings_page_.perf_interval),
                    FormatBytes(ov.mem_total));
 
     DrawTextInRect(r, c.sub_label, Tr("内存构成", "Memory composition"), 13, r.palette.muted);
@@ -378,21 +522,20 @@ void OverviewPanel::DrawMemoryDetail(Frame& r, RectF rc)
     DrawStatRow(r, row(2), Tr("App 内存", "App memory"), Tr("联动内存", "Wired memory"), FormatBytes(ov.mem_app), FormatBytes(ov.mem_wired));
 }
 
-void OverviewPanel::DrawDiskDetail(Frame& r, RectF rc)
+void TaskManager::DrawDiskDetail(Frame& r, RectF rc)
 {
-    auto& tm = owner_;
-    const auto& ov = tm.ov_;
-    const auto& hist = tm.hist_;
+    const auto& ov = ov_;
+    const auto& hist = hist_;
     const DetailColumnRects c = DetailColumn(rc);
 
     DrawTextInRect(r, c.label, Tr("磁盘使用", "Disk usage"), 13, r.palette.muted);
     const float max_rate = SeriesMax(hist.disk_read_hist, hist.disk_write_hist);
     r.DrawRoundedRect(c.usage, 5, r.palette.plot);
-    tm.charts_.DrawRefLines(r, c.usage);
-    tm.charts_.DrawRateLine(r, c.usage, hist.disk_read_hist, r.palette.green, max_rate);
-    tm.charts_.DrawRateLine(r, c.usage, hist.disk_write_hist, r.palette.yellow, max_rate);
+    DrawRefLines(r, c.usage);
+    DrawLineChart(r, c.usage, hist.disk_read_hist, r.palette.green, max_rate);
+    DrawLineChart(r, c.usage, hist.disk_write_hist, r.palette.yellow, max_rate);
     r.DrawRoundedOutline(c.usage, 5, r.palette.border, 1);
-    DrawChartLabels(r, c.usage, ChartHistoryLabel(tm.settings_page_.perf_interval), FormatBytes(max_rate) + "/s");
+    DrawChartLabels(r, c.usage, ChartHistoryLabel(settings_page_.perf_interval), FormatBytes(max_rate) + "/s");
 
     DrawTextInRect(r, c.sub_label, Tr("读 / 写速率", "Read / Write rate"), 13, r.palette.muted);
     const double read = ov.disk_read_bs;
@@ -416,16 +559,15 @@ void OverviewPanel::DrawDiskDetail(Frame& r, RectF rc)
                 FormatBytes(ov.disk_free));
 }
 
-void OverviewPanel::DrawGpuDetail(Frame& r, RectF rc)
+void TaskManager::DrawGpuDetail(Frame& r, RectF rc)
 {
-    auto& tm = owner_;
-    const auto& ov = tm.ov_;
-    const auto& gpu = tm.gpu_;
-    const auto& hist = tm.hist_;
+    const auto& ov = ov_;
+    const auto& gpu = gpu_;
+    const auto& hist = hist_;
     const DetailColumnRects c = DetailColumn(rc);
 
     DrawTextInRect(r, c.label, Tr("GPU 使用", "GPU usage"), 13, r.palette.muted);
-    DrawChartBlock(r, tm.charts_, c.usage, hist.gpu_hist, r.palette.orange, ChartHistoryLabel(tm.settings_page_.perf_interval), "100%");
+    DrawChartBlock(r, c.usage, hist.gpu_hist, r.palette.orange, ChartHistoryLabel(settings_page_.perf_interval), "100%");
 
     std::string arch = Tr("架构 · ", "Architecture · ") + gpu.arch;
     if (gpu.cores > 0) arch += std::string(Tr(" · 核心 × ", " · Cores × ")) + std::to_string(gpu.cores);

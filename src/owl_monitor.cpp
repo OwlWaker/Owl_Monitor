@@ -9,9 +9,12 @@
 
 using sys::Tr;
 
+namespace
+{
 vk_window_lib::WindowBackdropOptions LiquidGlassBackdrop()
 {
     return {.material = vk_window_lib::BackdropMaterial::Glass, .corner_radius = kWindowCornerRadius};
+}
 }
 
 TaskManager::TaskManager(Window& window) : window_(window), os_version_(sys::OsVersion())
@@ -158,12 +161,11 @@ bool TaskManager::Update(double scroll_delta, const input::KeyEvents& keys, floa
     UpdateEndProcess(dt);
     repaint |= UpdateScroll(scroll_delta);
     repaint |= UpdateRefresh(dt);
-    if (SearchBoxApplyKeys(keys, processes_page_.search_text, processes_page_.search_box))
-    {
-        if (!keys.typed.empty() || keys.backspace || keys.del || keys.escape) processes_page_.scroll = 0.0f;
+    const SearchBoxEdit edit = SearchBoxApplyKeys(keys, processes_page_.search_text, processes_page_.search_box);
 
-        repaint = true;
-    }
+    if (edit.text_changed) processes_page_.scroll = 0.0f;
+
+    repaint |= edit.redraw;
     repaint |= SearchBoxTick(processes_page_.search_box, dt);
     return repaint;
 }
@@ -224,70 +226,59 @@ bool TaskManager::DrawFrame(UiFrame ui)
     if (sys::SystemDarkMode()) theme = &kDarkTheme;
 
     Frame frame(window_, *theme);
-    bool clicked = false;
-    if (ui.pressed)
+    ui.clicked = false;
+    DrawContents(frame, ui);
+    if (ui.clicked)
     {
-        const bool search_clicked = DrawContents(frame, ui);
-        clicked = ui.clicked;
-        if (processes_page_.search_box.focused && !search_clicked)
-        {
-            processes_page_.search_box.focused = false;
-            redraw_request_ = true;
-        }
+        // A control can change content already recorded, such as the previous process selection.
+        frame.Clear();
+        UiFrame paint{ui.mx, ui.my};
+        DrawContents(frame, paint);
     }
 
-    // Prepare resources using the same UI state and hover position that will be drawn.
-    UiFrame paint{ui.mx, ui.my};
-    frame.Prepare();
-    DrawContents(frame, paint);
-
-    if (paint.hover_id != last_hover_id_ || clicked)
-    {
-        last_hover_id_ = paint.hover_id;
-        redraw_request_ = true;
-    }
+    // The event loop paints at the press position, which can differ from the current pointer position.
+    if (ui.pressed) redraw_request_ = true;
 
     Color background = theme->shell;
 
     if (HasLiquidGlass()) background = theme->glass_shell;
 
-    if (!frame.BeginDrawing(background)) return false;
-
-    try
-    {
-        UiFrame drawing{ui.mx, ui.my};
-        DrawContents(frame, drawing);
-    }
-    catch (...)
-    {
-        window_.CancelDrawing();
-        throw;
-    }
-    window_.Present();
-    return true;
+    return frame.Present(background);
 }
 
-bool TaskManager::DrawContents(Frame& r, UiFrame& ui)
+void TaskManager::DrawContents(Frame& r, UiFrame& ui)
 {
     DrawTitleBar(r);
     DrawNavigation(r, ui);
     r.DrawRoundedRect(layout_.content, kPageCornerRadius, r.palette.page, r.palette.border, 1.0f);
-    bool search_clicked = false;
+    auto& processes = processes_page_;
+
+    if (ui.pressed)
+    {
+        if (page_ == Page::Processes && layout_.top_search.Contains(ui.mx, ui.my))
+        {
+            processes.search_box = {.focused = true, .caret = static_cast<int>(processes.search_text.size())};
+        }
+        else
+        {
+            processes.search_box.focused = false;
+        }
+    }
+
     switch (page_)
     {
-    case Page::Overview: overview_panel_.Draw(r, ui); break;
+    case Page::Overview: DrawOverview(r, ui); break;
     case Page::Processes:
 
-        search_clicked = DrawSearchField(r, ui);
+        DrawSearchBox(r, layout_.top_search, processes.search_text, Tr("搜索名称或 PID", "Search by name or PID"), processes.search_box);
         DrawPageTitle(r, layout_.content, "进程", "Processes");
         DrawEndButton(r, ui);
-        processes_panel_.Draw(r, ui);
+        DrawProcesses(r, ui);
         break;
 
-    case Page::Settings: settings_panel_.Draw(r, ui); break;
-    case Page::About: about_panel_.Draw(r, ui); break;
+    case Page::Settings: DrawSettings(r, ui); break;
+    case Page::About: DrawAbout(r, ui); break;
     }
-    return search_clicked;
 }
 
 void TaskManager::DrawTitleBar(Frame& r)
@@ -302,19 +293,19 @@ void TaskManager::DrawTitleBar(Frame& r)
     DrawTextInRect(r, {x + 27, title.y, title.w - 27, title.h}, Tr("猫头鹰监看器", "Owl Monitor"), 14, r.palette.text);
 }
 
-void TaskManager::DrawNavigation(Frame& r, UiFrame& ui)
+void TaskManager::DrawNavigation(Frame& r, const UiFrame& ui)
 {
     constexpr std::array<Page, kNavCount> pages{Page::Overview, Page::Processes, Page::Settings, Page::About};
     const size_t settings_index = static_cast<size_t>(Page::Settings);
     const float footer_y = layout_.nav[settings_index].y - 9.0f;
     r.DrawLine({14, footer_y}, {layout_.content.x - 14, footer_y}, r.palette.border, 1.0f);
 
-    std::array<UiHit, kNavCount> hits;
+    std::array<bool, kNavCount> hovered;
     for (size_t index = 0; index < pages.size(); ++index)
     {
-        hits[index] = UiTest(ui, layout_.nav[index]);
+        hovered[index] = layout_.nav[index].Contains(ui.mx, ui.my);
 
-        if (hits[index].click) page_ = pages[index];
+        if (hovered[index] && ui.pressed) page_ = pages[index];
     }
 
     for (size_t index = 0; index < pages.size(); ++index)
@@ -329,7 +320,7 @@ void TaskManager::DrawNavigation(Frame& r, UiFrame& ui)
             r.DrawRoundedRect(item, 7, r.palette.selected);
             r.DrawRoundedRect({item.x + 1, item.GetCenterY() - 9, 3, 18}, 1.5f, ink);
         }
-        else if (hits[index].hover) r.DrawRoundedRect(item, 7, r.palette.hover);
+        else if (hovered[index]) r.DrawRoundedRect(item, 7, r.palette.hover);
 
         float x = item.x + 23;
         const float y = item.GetCenterY();
@@ -376,12 +367,6 @@ void TaskManager::DrawNavigation(Frame& r, UiFrame& ui)
             DrawTextInRect(r, {item.x + 43, item.y, item.w - 43, item.h}, Tr(kNavLabelsZh[index], kNavLabelsEn[index]), 14, ink);
         }
     }
-}
-
-bool TaskManager::DrawSearchField(Frame& r, UiFrame& ui)
-{
-    auto& st = processes_page_;
-    return DrawSearchBox(r, ui, layout_.top_search, st.search_text, Tr("搜索名称或 PID", "Search by name or PID"), st.search_box);
 }
 
 void TaskManager::DrawEndButton(Frame& r, UiFrame& ui)

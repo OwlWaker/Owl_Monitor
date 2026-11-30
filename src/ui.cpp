@@ -1,18 +1,93 @@
 #include <algorithm>
-#include <array>
-#include <cmath>
 #include <cstdio>
-#include <map>
 #include <string>
-#include <utility>
+#include <type_traits>
 
 #include "ui_internal.hpp"
 
 using sys::Tr;
 
+void Frame::Clear()
+{
+    commands_.clear();
+    text_by_size_.clear();
+    text_widths_.clear();
+    line_metrics_.clear();
+}
+
+bool Frame::Present(Color background)
+{
+    // Cache each size as a full batch so every visible label survives an atlas rebuild.
+    for (const auto& [size, text] : text_by_size_)
+    {
+        window_.CacheText(text, size);
+    }
+
+    if (!window_.Redraw(background)) return false;
+
+    try
+    {
+        for (const auto& command : commands_)
+        {
+            std::visit([&](const auto& draw) {
+                if constexpr (std::is_same_v<std::decay_t<decltype(draw)>, Text>)
+                {
+                    const std::string_view batch = text_by_size_.at(draw.size);
+                    window_.DrawText(draw.rect, batch.substr(draw.offset, draw.length), draw.color, draw.size, draw.align);
+                }
+                else
+                {
+                    draw.Draw(window_);
+                }
+            }, command);
+        }
+    }
+    catch (...)
+    {
+        window_.CancelDrawing();
+        throw;
+    }
+
+    window_.Present();
+    return true;
+}
+
+void Frame::DrawText(RectF rect, std::string_view text, Color color, float size, TextAlign align)
+{
+    // Line breaks keep each label's shaping independent within the glyph batch.
+    std::string& batch = text_by_size_[size];
+
+    if (!batch.empty()) batch += '\n';
+
+    const std::size_t offset = batch.size();
+    batch += text;
+    commands_.emplace_back(Text{rect, offset, text.size(), color, size, align});
+}
+
+float Frame::GetTextWidth(std::string_view text, float size)
+{
+    auto& widths = text_widths_[size];
+    const auto found = widths.find(text);
+
+    if (found != widths.end()) return found->second;
+
+    const float width = window_.GetTextWidth(text, size);
+    widths.emplace(text, width);
+    return width;
+}
+
+vk_window_lib::LineMetrics Frame::GetLineMetrics(float size)
+{
+    const auto found = line_metrics_.find(size);
+
+    if (found != line_metrics_.end()) return found->second;
+
+    return line_metrics_.emplace(size, window_.GetLineMetrics(size)).first->second;
+}
+
 void DrawTextInRect(Frame& r, RectF rc, std::string_view text, float size, Color color, TextAlign align)
 {
-    if (r.HandlesInput() || text.empty() || rc.w <= 0) return;
+    if (text.empty() || rc.w <= 0) return;
 
     const auto metrics = r.GetLineMetrics(size);
     rc.y += (rc.h - metrics.ascent - metrics.descent) * 0.5f;
@@ -115,7 +190,7 @@ RectF SlotRight(RectF row, float w, float h, float inset)
 
 void DrawFittedText(Frame& r, RectF box, std::string_view text, float size, Color color, TextAlign align)
 {
-    if (r.HandlesInput() || box.w <= 0) return;
+    if (box.w <= 0) return;
 
     if (r.GetTextWidth(text, size) <= box.w)
     {
@@ -139,9 +214,7 @@ void DrawFittedText(Frame& r, RectF box, std::string_view text, float size, Colo
 
 UiHit UiTest(UiFrame& ui, RectF box)
 {
-    const int id = ui.next_id++;
     const bool hover = box.Contains(ui.mx, ui.my);
-    if (hover) ui.hover_id = id;
     const bool click = hover && ui.pressed;
     ui.clicked = ui.clicked || click;
     return {hover, click};
@@ -237,93 +310,77 @@ bool SearchBoxTick(SearchBoxState& st, float dt)
     return true;
 }
 
-bool SearchBoxApplyKeys(const input::KeyEvents& keys, std::string& text, SearchBoxState& st)
+SearchBoxEdit SearchBoxApplyKeys(const input::KeyEvents& keys, std::string& text, SearchBoxState& st)
 {
-    if (!st.focused || !keys.Any()) return false;
-    bool changed = false;
+    if (!st.focused || keys.empty()) return {};
 
+    SearchBoxEdit result{.redraw = !st.caret_on};
     st.blink = 0;
     st.caret_on = true;
-    st.caret = std::max(0, std::min(st.caret, (int)text.size()));
+    st.caret = std::clamp(st.caret, 0, static_cast<int>(text.size()));
+    const int initial_caret = st.caret;
 
-    if (keys.home)
+    for (const auto& key : keys)
     {
-        st.caret = 0;
-        changed = true;
-    }
-    if (keys.end)
-    {
-        st.caret = (int)text.size();
-        changed = true;
-    }
-    for (int i = 0; i < keys.left; ++i)
-    {
-        const int p = Utf8Prev(text, st.caret);
-        if (p != st.caret)
+        using input::EditAction;
+        switch (key.action)
         {
-            st.caret = p;
-            changed = true;
-        }
-    }
-    for (int i = 0; i < keys.right; ++i)
-    {
-        const int n = Utf8Next(text, st.caret);
-        if (n != st.caret)
+        case EditAction::Home: st.caret = 0; break;
+        case EditAction::End: st.caret = static_cast<int>(text.size()); break;
+        case EditAction::Left: st.caret = Utf8Prev(text, st.caret); break;
+        case EditAction::Right: st.caret = Utf8Next(text, st.caret); break;
+
+        case EditAction::Delete:
+
+            if (st.caret >= static_cast<int>(text.size())) break;
+
+            text.erase(st.caret, Utf8Next(text, st.caret) - st.caret);
+            result.text_changed = true;
+            break;
+
+        case EditAction::Backspace:
         {
-            st.caret = n;
-            changed = true;
+
+            if (st.caret <= 0) break;
+
+            const int previous = Utf8Prev(text, st.caret);
+            text.erase(previous, st.caret - previous);
+            st.caret = previous;
+            result.text_changed = true;
+            break;
+
         }
+        case EditAction::InsertText:
+
+            if (key.text.empty()) break;
+
+            text.insert(st.caret, key.text);
+            st.caret += static_cast<int>(key.text.size());
+            result.text_changed = true;
+            break;
+
+        case EditAction::Escape:
+
+            text.clear();
+            st.caret = 0;
+            result.text_changed = true;
+            st.focused = false;
+            break;
+
+        case EditAction::Enter: st.focused = false; break;
+        }
+
+        if (!st.focused) break;
     }
-    for (int i = 0; i < keys.del; ++i)
-    {
-        if (st.caret >= (int)text.size()) break;
-        text.erase(st.caret, (size_t)(Utf8Next(text, st.caret) - st.caret));
-        changed = true;
-    }
-    for (int i = 0; i < keys.backspace; ++i)
-    {
-        if (st.caret <= 0) break;
-        const int p = Utf8Prev(text, st.caret);
-        text.erase((size_t)p, (size_t)(st.caret - p));
-        st.caret = p;
-        changed = true;
-    }
-    if (!keys.typed.empty())
-    {
-        text.insert((size_t)st.caret, keys.typed);
-        st.caret += (int)keys.typed.size();
-        changed = true;
-    }
-    if (keys.escape)
-    {
-        text.clear();
-        st.caret = 0;
-        st.focused = false;
-        changed = true;
-    }
-    else if (keys.enter)
-    {
-        st.focused = false;
-        changed = true;
-    }
-    return changed;
+
+    result.redraw |= result.text_changed || st.caret != initial_caret || !st.focused;
+    return result;
 }
 
-bool DrawSearchBox(Frame& r, UiFrame& ui, RectF box, const std::string& text, const std::string& placeholder, SearchBoxState& st)
+void DrawSearchBox(Frame& r, RectF box, std::string_view query, std::string_view placeholder, const SearchBoxState& st)
 {
-    const UiHit h = UiTest(ui, box);
-    if (h.click)
-    {
-
-        st.focused = true;
-        st.caret = (int)text.size();
-        st.blink = 0;
-        st.caret_on = true;
-    }
-
-    if (r.HandlesInput()) return h.click;
-
     r.DrawRoundedRect(box, 7, r.palette.row, r.palette.border, 1);
+
     if (st.focused) r.DrawRoundedRect({box.x + 5.0f, box.GetBottom() - 2.0f, box.w - 10.0f, 2.0f}, 1.0f, r.palette.accent);
 
     const float icon_x = box.x + 15.0f;
@@ -333,7 +390,6 @@ bool DrawSearchBox(Frame& r, UiFrame& ui, RectF box, const std::string& text, co
 
     constexpr float kTextInset = 30.0f;
     const float avail = box.w - kTextInset - kSearchPadX;
-    const std::string_view query = text;
     const float full_w = r.GetTextWidth(query, kSearchFontSize);
     const float pre_w = r.GetTextWidth(query.substr(0, (size_t)st.caret), kSearchFontSize);
     float scroll = 0.0f;
@@ -348,7 +404,6 @@ bool DrawSearchBox(Frame& r, UiFrame& ui, RectF box, const std::string& text, co
     if (st.focused && st.caret_on) r.DrawRoundedRect({base_x + pre_w, box.y + 5, 1.5f, std::max(4.0f, box.h - 10)}, 0.75f, r.palette.text);
 
     r.PopScissor();
-    return h.click;
 }
 
 void DrawCard(Frame& r, RectF box)
@@ -400,164 +455,4 @@ void DrawPageTitle(Frame& r, const RectF& content, const char* zh, const char* e
 float CardHeight(int rows, float row_h)
 {
     return kCardTitleH + (float)rows * row_h + kCardPadY * 2;
-}
-
-// Chart drawing helpers used by the overview page.
-namespace
-{
-constexpr float kChartPadX = 2.0f;
-constexpr float kChartPadY = 2.0f;
-
-void DrawLineChart(Frame& r, RectF box, const std::vector<float>& data, Color line, float max_value)
-{
-    if (!r.IsDrawing()) return;
-
-    const int n = (int)data.size();
-    const float w = box.w - kChartPadX * 2;
-    const float max_h = box.h - kChartPadY * 2;
-    if (n <= 0 || w <= 0 || max_h <= 0) return;
-    const float x0 = box.x + kChartPadX;
-    const float bottom = box.GetBottom() - kChartPadY;
-    const int cols = std::max(1, (int)w);
-    const int used_cols = std::max(1, (int)std::ceil((float)(n - 1) / (float)(History::kHist - 1) * (float)cols));
-    const int left_gap = std::max(0, cols - used_cols);
-    const Color fill = WithAlpha(line, 0.16f);
-    const auto to_y = [&](float value) { return bottom - std::clamp(value / max_value, 0.0f, 1.0f) * max_h; };
-    for (int px = left_gap; px < cols; ++px)
-    {
-        const float fx = (float)(px - left_gap) / (float)std::max(1, used_cols - 1) * (float)(n - 1);
-        const int i0 = (int)fx;
-        const int i1 = std::min(i0 + 1, n - 1);
-        const float v = data[i0] + (data[i1] - data[i0]) * (fx - (float)i0);
-        const float y = to_y(v);
-        if (bottom - y > 0) r.DrawRect(RectF{x0 + (float)px, y, 1, bottom - y}, fill);
-    }
-
-    if (n == 1) r.DrawCircle({x0 + (float)left_gap, to_y(data.front())}, 1.0f, line);
-
-    for (int i = 1; i < n; ++i)
-    {
-        const float dx = (float)(used_cols - 1) / (float)(n - 1);
-        const float x = x0 + (float)left_gap + (float)i * dx;
-        r.DrawLine({x - dx, to_y(data[i - 1])}, {x, to_y(data[i])}, line, 1.35f);
-    }
-}
-}
-
-void Charts::DrawCoreBox(Frame& r, RectF box, int core_index, Color c)
-{
-    r.DrawRoundedRect(box, 4, r.palette.plot);
-    if (core_index >= 0 && core_index < (int)hist.core_hist.size())
-    {
-        DrawRefLines(r, box);
-        DrawAreaLine(r, box, hist.core_hist[core_index], c);
-    }
-    r.DrawRoundedOutline(box, 4, WithAlpha(c, 0.45f), 1);
-}
-
-void Charts::DrawCoreGrid(Frame& r, RectF area, int s_cores, int p_cores, int e_cores)
-{
-    const int total_cores = s_cores + p_cores + e_cores;
-    if (total_cores <= 0 || area.w <= 0.0f || area.h <= 0.0f) return;
-
-    constexpr float kGap = 5.0f;
-    constexpr float kLevelGap = 8.0f;
-
-    struct Group
-    {
-        int count;
-        Color color;
-    };
-    const Group groups[] = {{s_cores, r.palette.purple}, {p_cores, r.palette.accent}, {e_cores, r.palette.green}};
-    const int max_columns = std::max({s_cores, p_cores, e_cores});
-    int group_count = 0;
-    for (const Group& group : groups)
-    {
-        if (group.count > 0) ++group_count;
-    }
-
-    float box = 0.0f;
-    int per_row = 1;
-    for (int columns = 1; columns <= max_columns; ++columns)
-    {
-        int rows = 0;
-        for (const Group& group : groups)
-        {
-            rows += (group.count + columns - 1) / columns;
-        }
-        const float bw = (area.w - (float)(columns - 1) * kGap) / (float)columns;
-        const float gaps = (float)(rows - group_count) * kGap + (float)(group_count - 1) * kLevelGap;
-        const float bh = (area.h - gaps) / (float)rows;
-        const float candidate = std::min({bw, bh, 72.0f});
-        if (candidate >= box)
-        {
-            box = candidate;
-            per_row = columns;
-        }
-    }
-
-    if (box < 6.0f) return;
-
-    float y = area.y;
-    int index = 0;
-    for (const Group& group : groups)
-    {
-        if (group.count == 0) continue;
-
-        int remain = group.count;
-        while (remain > 0)
-        {
-            const int count = std::min(per_row, remain);
-            float x = area.x;
-            for (int i = 0; i < count; ++i, ++index)
-            {
-                DrawCoreBox(r, RectF{x, y, box, box}, index, group.color);
-                x += box + kGap;
-            }
-            remain -= count;
-            y += box + kGap;
-        }
-        y += kLevelGap - kGap;
-    }
-}
-
-void Charts::DrawAreaLine(Frame& r, RectF box, const std::vector<float>& data, Color line)
-{
-    DrawLineChart(r, box, data, line, 100.0f);
-}
-
-void Charts::DrawRateLine(Frame& r, RectF box, const std::vector<float>& data, Color line, float max_value)
-{
-    if (max_value <= 0.0f)
-    {
-        for (float v : data)
-        {
-            max_value = std::max(max_value, v);
-        }
-    }
-    if (max_value <= 0.0f) max_value = 1.0f;
-    DrawLineChart(r, box, data, line, max_value);
-}
-
-void Charts::DrawRefLines(Frame& r, RectF box)
-{
-    if (!r.IsDrawing()) return;
-
-    const float x0 = box.x + kChartPadX;
-    const float line_w = box.w - kChartPadX * 2;
-    const float y0 = box.y + kChartPadY;
-    const float h = box.h - kChartPadY * 2;
-    if (line_w < 1.0f || h <= 0.0f) return;
-
-    const float bottom = box.GetBottom() - kChartPadY;
-    for (int p = 25; p <= 75; p += 25)
-    {
-        r.DrawRect(RectF{x0, bottom - (float)p * 0.01f * h, line_w, 1}, r.palette.grid);
-    }
-
-    const int columns = std::clamp((int)(line_w / 40), 2, 12);
-    for (int i = 1; i < columns; ++i)
-    {
-        r.DrawRect({x0 + line_w * (float)i / (float)columns, y0, 1, h}, r.palette.grid);
-    }
 }

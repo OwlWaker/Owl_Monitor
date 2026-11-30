@@ -37,9 +37,9 @@ Do not multiply UI coordinates by the display scale. The window library converts
 
 `TaskManager::Update(scroll_delta, keys, dt)` advances refresh timers, scroll state, search editing, and end-process timers. Its return value indicates whether the caller should request a redraw. Call it once per event-loop iteration, including iterations without input.
 
-`TaskManager::DrawFrame(ui)` prepares the text and textures needed for the visible interface before starting a draw, records one frame, and presents it. It returns `false` when the window cannot currently present or has no valid layout. A `true` result means a frame was presented. The caller must continue pumping events and retry when `Window::NeedsPresentationRetry()` requests it.
+`TaskManager::DrawFrame(ui)` lays out the visible interface, records its drawing commands, and prepares its text and textures while the window is idle. It then submits the recorded commands and presents the frame. It returns `false` when the window cannot currently present or has no valid layout. A `true` result means a frame was presented. The caller must continue pumping events and retry when `Window::NeedsPresentationRetry()` requests it.
 
-`input::InputState` is a per-poll accumulator. Create or reset it for each batch of window events, feed every event to `OnEvent`, then pass `ScrollDelta()` and `Keys()` to `Update`. Focus loss clears accumulated input. `KeyEvents::typed` contains UTF-8 text; key movement and deletion fields count repeated key events for that poll round.
+`input::InputState` is a per-poll accumulator. Create or reset it for each batch of window events, feed every event to `OnEvent`, then pass `ScrollDelta()` and `Keys()` to `Update`. Focus loss clears accumulated input. `KeyEvents` preserves the order of editing actions within that poll round, including repeated keys. An `EditAction::InsertText` event carries UTF-8 text. Enter or Escape ends editing, so the search box ignores subsequent editing events in the batch.
 
 ## System sampling
 
@@ -47,14 +47,14 @@ Do not multiply UI coordinates by the display scale. The window library converts
 
 | Method | Output and result |
 | --- | --- |
-| `SampleOverview(out)` | Updates memory, system disk throughput, disk capacity, and process count where system queries succeed. Returns `true` after the sampling pass; it does not report individual source failures. |
+| `SampleOverview(out)` | Updates memory, system disk throughput, disk capacity, and process count where system queries succeed. Returns `void`. |
 | `SampleCores(out)` | Writes per-logical-core utilization percentages. Returns `false` if the macOS CPU query fails. |
 | `SampleProcs(out)` | Writes process identity, resident memory, CPU percentage, disk I/O rate, and app/window classification. Returns `false` if the process list cannot be read. |
-| `SampleCpuInfo(out)` | Writes CPU model, core counts, and cache sizes when corresponding system properties are available. Returns `true` after the query pass; unavailable properties may leave default or previous values. |
-| `SampleGpuInfo(out)` | Writes GPU name, architecture, core count, and memory when available. Returns `true` after the query pass; some reported values are estimates or unavailable. |
+| `SampleCpuInfo(out)` | Writes CPU model, core counts, and cache sizes when corresponding system properties are available. Returns `void`. Unavailable properties may leave default or previous values. |
+| `SampleGpuInfo(out)` | Writes GPU name, architecture, core count, and memory when available. Returns `void`. Some reported values are estimates or unavailable. |
 | `SampleGpuUtilization()` | Returns a utilization percentage when available; a negative value means unavailable. |
 
-If `SampleCores` or `SampleProcs` returns `false`, callers must not treat its output as a fresh reading. `SampleOverview`, `SampleCpuInfo`, and `SampleGpuInfo` currently return `true` after their pass even if an individual system query fails; affected fields can remain zero, default, or unchanged from the previous call. CPU and disk rates need a previous sample and may be zero on the first call. Process names, process metrics, GPU details, and app classification can be unavailable because macOS restricts access to some processes and system counters.
+If `SampleCores` or `SampleProcs` returns `false`, callers must not treat its output as a fresh reading. `SampleOverview`, `SampleCpuInfo`, and `SampleGpuInfo` fill available fields on a best-effort basis. If an individual system query fails, affected fields can remain zero, default, or unchanged from the previous call. CPU and disk rates need a previous sample and may be zero on the first call. Process names, process metrics, GPU details, and app classification can be unavailable because macOS restricts access to some processes and system counters.
 
 `sys::ProcInfo::identity` combines the PID with the process start time. It is invalid when macOS does not provide the start time, and process actions are disabled for such rows. `sys::ProcInfo::cpu_percent` is the process's measured CPU time rate, so multi-core work can exceed 100%. `disk_read_bs` and `disk_write_bs` are bytes per second. `mem_bytes` is resident memory, not the process's total virtual memory. PIDs can be reused after exit; process identity checks prevent confirmation delays from silently switching the target to a different process.
 
@@ -113,9 +113,9 @@ Process termination is only attempted after explicit confirmation. Before sendin
 
 `TaskManager::Update(scroll_delta, keys, dt)` 推进刷新计时器、滚动位置、搜索编辑和结束进程计时。返回值表示调用方是否应请求重绘。每次事件循环迭代都应调用一次，包括没有输入的迭代。
 
-`TaskManager::DrawFrame(ui)` 会先准备可见界面需要的文字和纹理，再录制并呈现一帧。窗口当前无法呈现或布局无效时返回 `false`。返回 `true` 表示帧已呈现。调用方仍须持续处理事件，并在 `Window::NeedsPresentationRetry()` 要求重试时再次尝试。
+`TaskManager::DrawFrame(ui)` 会在窗口空闲时计算可见界面的布局、记录绘制命令，并准备文字和纹理。随后提交已记录的命令并呈现一帧。窗口当前无法呈现或布局无效时返回 `false`。返回 `true` 表示帧已呈现。调用方仍须持续处理事件，并在 `Window::NeedsPresentationRetry()` 要求重试时再次尝试。
 
-`input::InputState` 用于单次事件轮询批次。每批窗口事件都应新建或重置状态，对每个事件调用 `OnEvent`，再将 `ScrollDelta()` 和 `Keys()` 传给 `Update`。失去焦点时会清除已累计输入。`KeyEvents::typed` 保存 UTF-8 文本；移动和删除字段保存该轮询批次内重复按键事件的次数。
+`input::InputState` 用于单次事件轮询批次。每批窗口事件都应新建或重置状态，对每个事件调用 `OnEvent`，再将 `ScrollDelta()` 和 `Keys()` 传给 `Update`。失去焦点时会清除已累计输入。`KeyEvents` 保留该轮询批次内编辑操作的顺序，包括重复按键。`EditAction::InsertText` 事件携带 UTF-8 文本。Enter 或 Escape 会结束编辑，搜索框随后忽略该批次中剩余的编辑事件。
 
 ## 系统采样
 
@@ -123,14 +123,14 @@ Process termination is only attempted after explicit confirmation. Before sendin
 
 | 方法 | 输出与返回值 |
 | --- | --- |
-| `SampleOverview(out)` | 在对应系统查询成功时更新内存、系统磁盘吞吐量、磁盘容量和进程数。采样轮次结束后返回 `true`；它不报告各数据源的单独失败状态。 |
+| `SampleOverview(out)` | 在对应系统查询成功时更新内存、系统磁盘吞吐量、磁盘容量和进程数。返回 `void`。 |
 | `SampleCores(out)` | 写入各逻辑核心的利用率百分比。macOS CPU 查询失败时返回 `false`。 |
 | `SampleProcs(out)` | 写入进程身份、常驻内存、CPU 百分比、磁盘 I/O 速率和应用/窗口分类。无法读取进程列表时返回 `false`。 |
-| `SampleCpuInfo(out)` | 在系统属性可用时写入 CPU 型号、核心数和缓存大小。查询轮次结束后返回 `true`；不可用属性可能保留默认值或之前的值。 |
-| `SampleGpuInfo(out)` | 在信息可用时写入 GPU 名称、架构、核心数和显存。查询轮次结束后返回 `true`；部分值是估算值或可能不可用。 |
+| `SampleCpuInfo(out)` | 在系统属性可用时写入 CPU 型号、核心数和缓存大小。返回 `void`。不可用属性可能保留默认值或之前的值。 |
+| `SampleGpuInfo(out)` | 在信息可用时写入 GPU 名称、架构、核心数和显存。返回 `void`。部分值是估算值或可能不可用。 |
 | `SampleGpuUtilization()` | 有数据时返回利用率百分比；负数表示不可用。 |
 
-若 `SampleCores` 或 `SampleProcs` 返回 `false`，调用方不得把其输出当作最新读数。当前 `SampleOverview`、`SampleCpuInfo` 和 `SampleGpuInfo` 即使某个系统查询失败，也会在采样轮次结束后返回 `true`；失败字段可能保持为零、默认值或上次的值。CPU 和磁盘速率需要至少一次前序采样，首次调用可能为零。由于 macOS 对部分进程和系统计数器的访问有限，进程名称、进程指标、GPU 详情和应用分类都可能不可用。
+若 `SampleCores` 或 `SampleProcs` 返回 `false`，调用方不得把其输出当作最新读数。`SampleOverview`、`SampleCpuInfo` 和 `SampleGpuInfo` 尽力填充可用字段。单项系统查询失败时，相关字段可能保持为零、默认值或上次的值。CPU 和磁盘速率需要至少一次前序采样，首次调用可能为零。由于 macOS 对部分进程和系统计数器的访问有限，进程名称、进程指标、GPU 详情和应用分类都可能不可用。
 
 `sys::ProcInfo::identity` 将 PID 与进程启动时间组合起来。如果 macOS 未提供启动时间，该身份无效，该行不会启用结束进程操作。`sys::ProcInfo::cpu_percent` 表示测得的进程 CPU 时间速率，多核工作负载可能超过 100%。`disk_read_bs` 和 `disk_write_bs` 的单位为字节/秒。`mem_bytes` 表示常驻内存，不是进程的全部虚拟内存。进程退出后 PID 可能被系统重新分配；结束确认等待期间会重新核对进程身份，避免目标悄悄切换到另一个进程。
 

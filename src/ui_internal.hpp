@@ -1,11 +1,12 @@
 #pragma once
 
+#include <cstddef>
 #include <functional>
 #include <map>
-#include <optional>
 #include <string>
 #include <string_view>
 #include <unordered_map>
+#include <variant>
 #include <vector>
 
 #include <vk_window_lib/application.hpp>
@@ -121,16 +122,6 @@ inline constexpr Palette kDarkTheme{
 inline constexpr const char* kNavLabelsZh[kNavCount] = {"性能", "进程", "设置", "关于"};
 inline constexpr const char* kNavLabelsEn[kNavCount] = {"Performance", "Processes", "Settings", "About"};
 
-struct ProcessTableData
-{
-    std::vector<int> app_indices;
-    std::vector<int> background_indices;
-    double peak_cpu = 0;
-    double peak_memory = 0;
-    double peak_disk_rate = 0;
-    double total_disk_rate = 0;
-};
-
 }
 
 using Palette = owl_detail::Palette;
@@ -144,141 +135,148 @@ using owl_detail::kSearchWidth;
 using owl_detail::kTitleBarH;
 using owl_detail::kWindowCornerRadius;
 
-// Collects visible text and measurements before the draw pass begins.
+// Records the laid-out page while the window is idle, then submits the same commands in order.
 class Frame
 {
   public:
     Frame(Window& window, const Palette& theme) : palette(theme), window_(window) {}
 
-    bool HandlesInput() const
-    {
-        return phase_ == Phase::Input;
-    }
-
-    bool IsPreparing() const
-    {
-        return phase_ == Phase::Prepare;
-    }
-
-    bool IsDrawing() const
-    {
-        return phase_ == Phase::Draw;
-    }
-
-    void Prepare()
-    {
-        phase_ = Phase::Prepare;
-    }
-
-    bool BeginDrawing(Color background)
-    {
-        // Each size is prepared as a full batch so an atlas rebuild keeps every label.
-        for (const auto& [size, text] : text_by_size_)
-        {
-            window_.CacheText(text, size);
-        }
-
-        if (!window_.Redraw(background)) return false;
-
-        phase_ = Phase::Draw;
-        return true;
-    }
+    void Clear();
+    bool Present(Color background);
 
     void DrawRect(RectF rect, Color color)
     {
-        if (IsDrawing()) window_.DrawRect(rect, color);
+        commands_.emplace_back(Rectangle{rect, color});
     }
 
     void DrawRoundedRect(RectF rect, float radius, Color fill, Color border = {}, float thickness = 0)
     {
-        if (IsDrawing()) window_.DrawRoundedRect(rect, radius, fill, border, thickness);
+        commands_.emplace_back(RoundedRect{rect, radius, fill, border, thickness});
     }
 
     void DrawRoundedOutline(RectF rect, float radius, Color color, float thickness)
     {
-        if (IsDrawing()) window_.DrawRoundedOutline(rect, radius, color, thickness);
+        commands_.emplace_back(RoundedOutline{rect, radius, color, thickness});
     }
 
     void DrawLine(vk_window_lib::Point from, vk_window_lib::Point to, Color color, float thickness)
     {
-        if (IsDrawing()) window_.DrawLine(from, to, color, thickness);
+        commands_.emplace_back(Line{from, to, color, thickness});
     }
 
     void DrawCircle(vk_window_lib::Point center, float radius, Color color)
     {
-        if (IsDrawing()) window_.DrawCircle(center, radius, color);
+        commands_.emplace_back(Circle{center, radius, color});
     }
 
     void DrawCircleOutline(vk_window_lib::Point center, float radius, Color color, float thickness)
     {
-        if (IsDrawing()) window_.DrawCircleOutline(center, radius, color, thickness);
+        commands_.emplace_back(CircleOutline{center, radius, color, thickness});
     }
 
     void PushScissor(RectF rect)
     {
-        if (IsDrawing()) window_.PushScissor(rect);
+        commands_.emplace_back(Scissor{rect});
     }
 
     void PopScissor()
     {
-        if (IsDrawing()) window_.PopScissor();
+        commands_.emplace_back(EndScissor{});
     }
 
     void DrawTexture(RectF rect, const vk_window_lib::Texture& texture)
     {
-        if (IsDrawing()) window_.DrawTexture(rect, texture);
+        commands_.emplace_back(Image{rect, texture});
     }
 
-    void DrawText(RectF rect, std::string_view text, Color color, float size, TextAlign align)
-    {
-        if (IsDrawing())
-        {
-            window_.DrawText(rect, text, color, size, align);
-            return;
-        }
-
-        // Newlines preserve contextual shaping within each label.
-        std::string& batch = text_by_size_[size];
-
-        if (!batch.empty()) batch += '\n';
-
-        batch += text;
-    }
-
-    float GetTextWidth(std::string_view text, float size)
-    {
-        auto& widths = text_widths_[size];
-        const auto found = widths.find(text);
-
-        if (found != widths.end()) return found->second;
-
-        const float width = window_.GetTextWidth(text, size);
-        widths.emplace(text, width);
-        return width;
-    }
-
-    vk_window_lib::LineMetrics GetLineMetrics(float size)
-    {
-        const auto found = line_metrics_.find(size);
-
-        if (found != line_metrics_.end()) return found->second;
-
-        return line_metrics_.emplace(size, window_.GetLineMetrics(size)).first->second;
-    }
+    void DrawText(RectF rect, std::string_view text, Color color, float size, TextAlign align);
+    float GetTextWidth(std::string_view text, float size);
+    vk_window_lib::LineMetrics GetLineMetrics(float size);
 
     const Palette& palette;
-    std::optional<owl_detail::ProcessTableData> process_table_data;
 
   private:
-    enum class Phase
+    struct Rectangle
     {
-        Input,
-        Prepare,
-        Draw
+        RectF rect;
+        Color color;
+        void Draw(Window& window) const { window.DrawRect(rect, color); }
     };
 
+    struct RoundedRect
+    {
+        RectF rect;
+        float radius;
+        Color fill, border;
+        float thickness;
+        void Draw(Window& window) const { window.DrawRoundedRect(rect, radius, fill, border, thickness); }
+    };
+
+    struct RoundedOutline
+    {
+        RectF rect;
+        float radius;
+        Color color;
+        float thickness;
+        void Draw(Window& window) const { window.DrawRoundedOutline(rect, radius, color, thickness); }
+    };
+
+    struct Line
+    {
+        vk_window_lib::Point from, to;
+        Color color;
+        float thickness;
+        void Draw(Window& window) const { window.DrawLine(from, to, color, thickness); }
+    };
+
+    struct Circle
+    {
+        vk_window_lib::Point center;
+        float radius;
+        Color color;
+        void Draw(Window& window) const { window.DrawCircle(center, radius, color); }
+    };
+
+    struct CircleOutline
+    {
+        vk_window_lib::Point center;
+        float radius;
+        Color color;
+        float thickness;
+        void Draw(Window& window) const { window.DrawCircleOutline(center, radius, color, thickness); }
+    };
+
+    struct Scissor
+    {
+        RectF rect;
+        void Draw(Window& window) const { window.PushScissor(rect); }
+    };
+
+    struct EndScissor
+    {
+        void Draw(Window& window) const { window.PopScissor(); }
+    };
+
+    struct Image
+    {
+        RectF rect;
+        vk_window_lib::Texture texture;
+        void Draw(Window& window) const { window.DrawTexture(rect, texture); }
+    };
+
+    struct Text
+    {
+        RectF rect;
+        std::size_t offset, length;
+        Color color;
+        float size;
+        TextAlign align;
+    };
+
+    using Command = std::variant<Rectangle, RoundedRect, RoundedOutline, Line, Circle, CircleOutline, Scissor, EndScissor, Image, Text>;
+
     Window& window_;
-    Phase phase_ = Phase::Input;
+    std::vector<Command> commands_;
     std::unordered_map<float, std::string> text_by_size_;
     std::unordered_map<float, std::map<std::string, float, std::less<>>> text_widths_;
     std::unordered_map<float, vk_window_lib::LineMetrics> line_metrics_;
@@ -287,4 +285,3 @@ class Frame
 RectF SlotRight(RectF row, float width, float height, float inset = 16.0f);
 void DrawFittedText(Frame& frame, RectF box, std::string_view text, float size, Color color,
                     TextAlign align = TextAlign::Left);
-vk_window_lib::WindowBackdropOptions LiquidGlassBackdrop();

@@ -54,11 +54,10 @@ template <std::size_t N> std::vector<std::string> OptionLabels(const std::array<
 }
 }
 
-void SettingsPanel::Draw(Frame& r, UiFrame& ui)
+void TaskManager::DrawSettings(Frame& r, UiFrame& ui)
 {
-    TaskManager& tm = owner_;
-    const RectF content = tm.layout_.content;
-    auto& settings = tm.settings_page_;
+    const RectF content = layout_.content;
+    auto& settings = settings_page_;
     DrawPageTitle(r, content, "设置", "Settings");
 
     const float card_w = std::min(content.w - kPagePadX * 2, kMaxCardW);
@@ -75,14 +74,14 @@ void SettingsPanel::Draw(Frame& r, UiFrame& ui)
         if (perf >= 0)
         {
             settings.perf_interval = kRefreshOptions[(size_t)perf];
-            tm.refresh_timer_ = 0;
+            refresh_timer_ = 0;
         }
         const int proc = DrawOptionRow(r, ui, r.palette.text, rows[2], Tr("进程列表刷新间隔", "Process list refresh"),
                                        OptionLabels(kProcOptions), OptionIndex(kProcOptions, settings.proc_interval));
         if (proc >= 0)
         {
             settings.proc_interval = kProcOptions[(size_t)proc];
-            tm.proc_timer_ = 0;
+            proc_timer_ = 0;
         }
         r.PopScissor();
     }
@@ -112,14 +111,14 @@ void SettingsPanel::Draw(Frame& r, UiFrame& ui)
         const RectF control = SlotRight(row, 90.0f, row.h, 0.0f);
         const UiHit hit = UiTest(ui, control);
 
-        if (hit.click) tm.SetLiquidGlass(!tm.HasLiquidGlass());
+        if (hit.click) SetLiquidGlass(!HasLiquidGlass());
 
         const RectF toggle = SlotRight(row, 39, 20, 0.0f);
         Color fill = r.palette.track;
         Color knob = r.palette.secondary;
         float x = toggle.x + 10.0f;
         const char* state = Tr("关闭", "Off");
-        if (tm.HasLiquidGlass())
+        if (HasLiquidGlass())
         {
             fill = r.palette.accent;
             knob = r.palette.on_accent;
@@ -139,10 +138,10 @@ void SettingsPanel::Draw(Frame& r, UiFrame& ui)
 
     if (DrawSecondaryButton(r, ui, boxes[3], Tr("恢复默认设置", "Reset to defaults")))
     {
-        tm.SetLiquidGlass(true);
-        settings = TaskManager::SettingsPageState{};
-        tm.refresh_timer_ = 0;
-        tm.proc_timer_ = 0;
+        SetLiquidGlass(true);
+        settings = SettingsPageState{};
+        refresh_timer_ = 0;
+        proc_timer_ = 0;
     }
 }
 
@@ -158,10 +157,9 @@ constexpr float kBtnH = 30.0f;
 constexpr const char* kProjectUrl = "https://github.com/OwlWaker/Owl_Monitor";
 }
 
-void AboutPanel::Draw(Frame& r, UiFrame& ui)
+void TaskManager::DrawAbout(Frame& r, UiFrame& ui)
 {
-    TaskManager& tm = owner_;
-    const RectF content = tm.layout_.content;
+    const RectF content = layout_.content;
     DrawPageTitle(r, content, "关于", "About");
 
     const float card_w = std::min(content.w - kPagePadX * 2, kMaxCardW);
@@ -192,15 +190,15 @@ void AboutPanel::Draw(Frame& r, UiFrame& ui)
     {
         const auto rows = CardRows(boxes[2], 5, kAboutRowH);
         DrawCardTitle(r, rows[0], "运行环境", "Environment");
-        const sys::CpuInfo& cpu = tm.cpu_;
-        const sys::GpuInfo& gpu = tm.gpu_;
-        DrawInfoRow(r, r.palette.text, r.palette.secondary, rows[1], Tr("系统", "System"), tm.os_version_);
+        const sys::CpuInfo& cpu = cpu_;
+        const sys::GpuInfo& gpu = gpu_;
+        DrawInfoRow(r, r.palette.text, r.palette.secondary, rows[1], Tr("系统", "System"), os_version_);
         std::string cpu_model = Tr("未知", "Unknown");
         if (!cpu.model.empty()) cpu_model = cpu.model;
         DrawInfoRow(r, r.palette.text, r.palette.secondary, rows[2], Tr("芯片", "Chip"), cpu_model);
         DrawInfoRow(r, r.palette.text, r.palette.secondary, rows[3], Tr("物理 / 逻辑核心", "Physical / logical cores"),
                     std::to_string(cpu.physical) + " / " + std::to_string(cpu.logical));
-        DrawInfoRow(r, r.palette.text, r.palette.secondary, rows[4], Tr("物理内存", "Memory"), FormatBytes(tm.ov_.mem_total));
+        DrawInfoRow(r, r.palette.text, r.palette.secondary, rows[4], Tr("物理内存", "Memory"), FormatBytes(ov_.mem_total));
         std::string gpu_name = Tr("未知", "Unknown");
         if (!gpu.name.empty()) gpu_name = gpu.name;
         DrawInfoRow(r, r.palette.text, r.palette.secondary, rows[5], Tr("图形", "Graphics"), gpu_name);
