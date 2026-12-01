@@ -54,11 +54,11 @@ VERSION=${TAG#v}
 
 echo "==> Configure and build $TAG"
 cd "$ROOT"
-cmake --preset macos
-cmake --build --preset macos
+cmake --preset macos-release
+cmake --build --preset macos-release
 
 echo "==> Package app, ZIP (if present), and DMG"
-./scripts/package_dmg.sh
+./scripts/package_dmg.sh --binary "$ROOT/build/macos-release/target/owl_monitor"
 
 APP_VERSION=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP/Contents/Info.plist")
 if [ "$APP_VERSION" != "$VERSION" ]; then

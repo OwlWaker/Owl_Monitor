@@ -5,7 +5,7 @@
             "name": "OwlMonitor (macOS)",
             "type": "cppdbg",
             "request": "launch",
-            "program": "${workspaceFolder}/target/owl_monitor",
+            "program": "${workspaceFolder}/build/macos/target/owl_monitor",
             "args": [],
             "stopAtEntry": false,
             "cwd": "${userHome}",

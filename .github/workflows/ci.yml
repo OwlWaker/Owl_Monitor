@@ -1,0 +1,36 @@
+name: Build and Test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: macos-26
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          # The app version comes from the latest Git tag, which a shallow clone may not contain.
+          fetch-depth: 0
+
+      - name: Install Vulkan toolchain
+        run: brew install molten-vk vulkan-headers shaderc
+
+      - name: Configure
+        run: cmake --preset macos
+
+      - name: Build
+        run: cmake --build --preset macos --parallel
+
+      - name: Test
+        run: ctest --test-dir build/macos --output-on-failure

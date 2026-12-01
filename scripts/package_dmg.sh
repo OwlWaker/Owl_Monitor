@@ -2,7 +2,7 @@
 set -e
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-BIN="$ROOT/target/owl_monitor"
+BIN="$ROOT/build/macos-release/target/owl_monitor"
 APP_NAME="OwlMonitor"
 APP="$ROOT/dist/$APP_NAME.app"
 DMG="$ROOT/dist/$APP_NAME.dmg"
@@ -17,11 +17,20 @@ STAGING="$ROOT/dist/staging"
 MIN_MACOS="26.2"
 
 APP_ONLY=""
-for arg in "$@"; do
-    case "$arg" in
+while [ "$#" -gt 0 ]; do
+    case "$1" in
         --app) APP_ONLY=1 ;;
-        *) echo "未知参数：$arg（可用：--app）" >&2; exit 2 ;;
+        --binary)
+            if [ "$#" -lt 2 ] || [ -z "$2" ]; then
+                echo "用法：--binary <可执行文件路径>" >&2
+                exit 2
+            fi
+            BIN="$2"
+            shift
+            ;;
+        *) echo "未知参数：$1（可用：--app、--binary <可执行文件路径>）" >&2; exit 2 ;;
     esac
+    shift
 done
 [ -n "$OWL_APP_ONLY" ] && APP_ONLY=1
 
@@ -38,8 +47,8 @@ if [ -z "$ICON_SRC" ]; then
     exit 1
 fi
 
-if [ ! -f "$BIN" ]; then
-    echo "未找到 $BIN，请先构建：cmake --preset macos && cmake --build --preset macos" >&2
+if [ ! -f "$BIN" ] || [ ! -x "$BIN" ]; then
+    echo "找不到可执行文件 $BIN，请先构建：cmake --preset macos-release && cmake --build --preset macos-release" >&2
     exit 1
 fi
 

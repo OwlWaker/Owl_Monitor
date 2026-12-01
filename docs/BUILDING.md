@@ -28,10 +28,10 @@ cmake --preset macos
 cmake --build --preset macos
 ```
 
-The configure preset writes to `build/macos`. The executable is written to `target/owl_monitor`:
+The configure preset writes to `build/macos`. Run the executable from the repository root.
 
 ```sh
-./target/owl_monitor
+./build/macos/target/owl_monitor
 ```
 
 The default configuration enables the existing unit and input tests. Run them with:
@@ -62,13 +62,19 @@ ctest --test-dir build/gpu-tests --output-on-failure
 | `OWL_BUILD_TESTS` | `ON` | Builds and registers the existing unit and input tests. |
 | `OWL_BUILD_GPU_TESTS` | `OFF` | Adds the GPU readback smoke test. |
 
-The application is composed of the `owl_monitor` executable, the `owl_monitor_app` static target, and `vk_window_lib::vk_window_lib`. Shader sources are compiled to SPIR-V during the build by `glslc`; the app does not compile shaders at runtime. Build outputs are directed to the repository's `target/` directory.
+The application is composed of the `owl_monitor` executable, the `owl_monitor_app` static target, and `vk_window_lib::vk_window_lib`. Shader sources are compiled to SPIR-V during the build by `glslc`; the app does not compile shaders at runtime. Each build directory keeps its executables and libraries in its own `target/` subdirectory. The `macos-release` preset sets `CMAKE_BUILD_TYPE=Release` and uses `build/macos-release`.
+
+## Continuous integration
+
+[`.github/workflows/ci.yml`](../.github/workflows/ci.yml) configures, builds, and runs the registered tests on every push to `main` and every pull request. The opt-in GPU test needs an interactive graphical session, so CI does not enable it. The tagged release workflow (`.github/workflows/release.yml`) additionally packages the DMG. The repository's `.clang-format` conflicts with the project's intentional control-flow blank-line conventions, so formatting is not a CI gate.
 
 ## Package the app and DMG
 
-The packaging script creates `dist/OwlMonitor.app`; without `--app`, it also creates `dist/OwlMonitor.dmg`. If `dist/OwlMonitor.zip` already exists, either command refreshes it from the new app bundle:
+Build the Release configuration before packaging. The packaging script uses `build/macos-release/target/owl_monitor` by default and accepts `--binary <path>` to select an executable from another build. It always creates `dist/OwlMonitor.app`. Omitting `--app` also creates `dist/OwlMonitor.dmg`. If `dist/OwlMonitor.zip` already exists, either command refreshes it from the new app bundle.
 
 ```sh
+cmake --preset macos-release
+cmake --build --preset macos-release
 ./scripts/package_dmg.sh --app
 ./scripts/package_dmg.sh
 ```
@@ -96,7 +102,7 @@ From a clean working tree with the intended version tag pointing at `HEAD`, run:
 ./scripts/release.sh v2.1.0
 ```
 
-The script configures and builds the tagged commit, packages the app and DMG, checks that the app version matches the tag, verifies the local DMG, pushes the current branch and tag, and waits for the existing GitHub Actions release checks. After they pass, it creates or updates the GitHub Release with the locally verified DMG, downloads the uploaded file, and compares SHA-256 hashes. The existing Actions workflow runs the project's registered tests; the release script does not run them locally.
+The script builds the tagged commit with the `macos-release` preset, packages that executable into the app and DMG, checks that the app version matches the tag, verifies the local DMG, pushes the current branch and tag, and waits for the existing GitHub Actions release checks. After they pass, it creates or updates the GitHub Release with the locally verified DMG, downloads the uploaded file, and compares SHA-256 hashes. The existing Actions workflow runs the project's registered tests; the release script does not run them locally.
 
 ## Troubleshooting
 
@@ -143,10 +149,10 @@ cmake --preset macos
 cmake --build --preset macos
 ```
 
-配置预设将构建目录设为 `build/macos`。可执行文件输出到 `target/owl_monitor`：
+配置预设将构建目录设为 `build/macos`。请从仓库根目录运行可执行文件。
 
 ```sh
-./target/owl_monitor
+./build/macos/target/owl_monitor
 ```
 
 默认配置会启用现有单元测试和输入测试。运行命令如下：
@@ -177,13 +183,19 @@ ctest --test-dir build/gpu-tests --output-on-failure
 | `OWL_BUILD_TESTS` | `ON` | 构建并注册现有单元测试与输入测试。 |
 | `OWL_BUILD_GPU_TESTS` | `OFF` | 添加 GPU 回读冒烟测试。 |
 
-应用由 `owl_monitor` 可执行文件、`owl_monitor_app` 静态目标和 `vk_window_lib::vk_window_lib` 组成。构建时由 `glslc` 将着色器编译为 SPIR-V，应用运行时不编译着色器。构建产物统一写入仓库的 `target/` 目录。
+应用由 `owl_monitor` 可执行文件、`owl_monitor_app` 静态目标和 `vk_window_lib::vk_window_lib` 组成。构建时由 `glslc` 将着色器编译为 SPIR-V，应用运行时不编译着色器。每个构建目录都把可执行文件与库写入各自的 `target/` 子目录。`macos-release` 预设设置 `CMAKE_BUILD_TYPE=Release`，使用 `build/macos-release`。
+
+## 持续集成
+
+[`.github/workflows/ci.yml`](../.github/workflows/ci.yml) 在每次推送到 `main` 和每个拉取请求上配置、构建并运行已注册的测试。可选的 GPU 测试需要交互式图形会话，因此 CI 不启用它。带标签的发布工作流（`.github/workflows/release.yml`）还会额外打包 DMG。仓库的 `.clang-format` 与项目刻意保留的控制流空行约定冲突，因此格式检查不作为 CI 门禁。
 
 ## 打包应用和 DMG
 
-打包脚本会创建 `dist/OwlMonitor.app`；不带 `--app` 参数时还会创建 `dist/OwlMonitor.dmg`。如果 `dist/OwlMonitor.zip` 已存在，两种命令都会用新应用包更新归档：
+打包前先构建 Release 配置。打包脚本默认使用 `build/macos-release/target/owl_monitor`，也可用 `--binary <path>` 指定另一个构建的可执行文件。脚本会创建 `dist/OwlMonitor.app`。省略 `--app` 参数时还会创建 `dist/OwlMonitor.dmg`。如果 `dist/OwlMonitor.zip` 已存在，两种命令都会用新应用包更新归档。
 
 ```sh
+cmake --preset macos-release
+cmake --build --preset macos-release
 ./scripts/package_dmg.sh --app
 ./scripts/package_dmg.sh
 ```
@@ -211,7 +223,7 @@ gh auth login
 ./scripts/release.sh v2.1.0
 ```
 
-脚本会配置并构建带标签的提交，打包应用和 DMG，确认应用版本与标签一致，校验本地 DMG，推送当前分支和标签，并等待现有 GitHub Actions 发布检查完成。检查通过后，脚本会用本地已校验的 DMG 创建或更新 GitHub Release，再下载线上附件并比较 SHA-256。现有 Actions 工作流会运行项目已注册的测试；发布脚本不会在本地运行测试。
+脚本用 `macos-release` 预设构建带标签的提交，用该可执行文件打包应用和 DMG，确认应用版本与标签一致，校验本地 DMG，推送当前分支和标签，并等待现有 GitHub Actions 发布检查完成。检查通过后，脚本会用本地已校验的 DMG 创建或更新 GitHub Release，再下载线上附件并比较 SHA-256。现有 Actions 工作流会运行项目已注册的测试；发布脚本不会在本地运行测试。
 
 ## 故障排查
 

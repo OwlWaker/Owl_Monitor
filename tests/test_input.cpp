@@ -1,15 +1,11 @@
-#include <algorithm>
 #include <cmath>
-#include <cstddef>
 #include <cstdio>
-#include <iterator>
+#include <initializer_list>
 #include <string>
 
 #include "owl_monitor.hpp"
 
-namespace
-{
-int g_failures = 0;
+static int g_failures = 0;
 
 #define CHECK(condition)                                                                                                                             \
     do                                                                                                                                               \
@@ -39,48 +35,37 @@ using vk_window_lib::Key;
 using vk_window_lib::WindowEvent;
 using vk_window_lib::WindowEventType;
 
-WindowEvent MakeEvent(WindowEventType type)
+static WindowEvent MakeEvent(WindowEventType type)
 {
     WindowEvent event;
     event.type = type;
     return event;
 }
 
-void CheckScroll(input::InputState& state)
+static void CheckScroll()
 {
     WindowEvent event = MakeEvent(WindowEventType::Scroll);
     event.precise = true;
     event.scroll = {0.0f, 2.5f};
-    state.OnEvent(event);
-    CHECK_NEAR(state.ScrollDelta(), 2.5, 1e-9);
-    state = {};
-    CHECK_NEAR(state.ScrollDelta(), 0.0, 1e-9);
+    CHECK_NEAR(ScrollDelta(event), 2.5, 1e-9);
 
     event.precise = false;
     event.scroll = {0.0f, -1.0f};
-    state.OnEvent(event);
-    CHECK_NEAR(state.ScrollDelta(), -50.0, 1e-9);
-    state = {};
+    CHECK_NEAR(ScrollDelta(event), -50.0, 1e-9);
+    CHECK_NEAR(ScrollDelta(MakeEvent(WindowEventType::FocusLost)), 0.0, 1e-9);
 }
 
-void CheckTextAndKeys(input::InputState& state)
+static void CheckTextAndKeys()
 {
-    using input::EditAction;
     WindowEvent text = MakeEvent(WindowEventType::TextInput);
     text.codepoint = U'猫';
-    state.OnEvent(text);
+    const auto cat = GetEditEvent(text);
+    CHECK(cat && cat->action == EditAction::InsertText && cat->text == "猫");
     text.codepoint = U'A';
-    state.OnEvent(text);
-    CHECK(state.Keys().size() == 2);
-    if (state.Keys().size() == 2)
-    {
-        CHECK(state.Keys()[0].action == EditAction::InsertText);
-        CHECK(state.Keys()[0].text == "\xE7\x8C\xAB");
-        CHECK(state.Keys()[1].action == EditAction::InsertText);
-        CHECK(state.Keys()[1].text == "A");
-    }
-    state = {};
-    CHECK(state.Keys().empty());
+    const auto letter = GetEditEvent(text);
+    CHECK(letter && letter->action == EditAction::InsertText && letter->text == "A");
+    text.codepoint = 0;
+    CHECK(!GetEditEvent(text));
 
     const struct
     {
@@ -95,78 +80,165 @@ void CheckTextAndKeys(input::InputState& state)
     for (const auto& edit : edits)
     {
         key.key = edit.key;
-        state.OnEvent(key);
-    }
-    CHECK(state.Keys().size() == std::size(edits));
-    for (std::size_t index = 0; index < std::min(state.Keys().size(), std::size(edits)); ++index)
-    {
-        CHECK(state.Keys()[index].action == edits[index].action);
+        const auto action = GetEditEvent(key);
+        CHECK(action && action->action == edit.action);
     }
 
-    state.OnEvent(MakeEvent(WindowEventType::FocusLost));
-    CHECK(state.Keys().empty());
+    CHECK(!GetEditEvent(MakeEvent(WindowEventType::FocusLost)));
 
     key.modifiers.super = true;
     key.key = Key::Left;
-    state.OnEvent(key);
+    const auto home = GetEditEvent(key);
+    CHECK(home && home->action == EditAction::Home);
     key.key = Key::Right;
-    state.OnEvent(key);
-    CHECK(state.Keys().size() == 2);
-    if (state.Keys().size() == 2)
-    {
-        CHECK(state.Keys()[0].action == EditAction::Home);
-        CHECK(state.Keys()[1].action == EditAction::End);
-    }
-    state = {};
+    const auto end = GetEditEvent(key);
+    CHECK(end && end->action == EditAction::End);
 }
 
-void CheckSearchEdits()
+static SearchBoxEdit ApplyEdits(std::initializer_list<EditEvent> keys, std::string& text, SearchBoxState& search)
+{
+    SearchBoxEdit result;
+    for (const auto& key : keys)
+    {
+        const SearchBoxEdit edit = SearchBoxApplyKey(key, text, search, 0.0);
+        result.redraw |= edit.redraw;
+        result.text_changed |= edit.text_changed;
+    }
+    return result;
+}
+
+static void CheckSearchEdits()
 {
     WindowEvent typed = MakeEvent(WindowEventType::TextInput);
     typed.codepoint = U'猫';
     WindowEvent backspace = MakeEvent(WindowEventType::KeyPress);
     backspace.key = Key::Backspace;
+    WindowEvent enter = MakeEvent(WindowEventType::KeyPress);
+    enter.key = Key::Enter;
 
-    input::InputState state;
+    const auto insert = GetEditEvent(typed);
+    const auto erase = GetEditEvent(backspace);
+    const auto finish = GetEditEvent(enter);
+    CHECK(insert && erase && finish);
+
+    if (!insert || !erase || !finish) return;
+
     std::string text = "a";
     SearchBoxState search{.focused = true, .caret = 1};
-    state.OnEvent(typed);
-    state.OnEvent(backspace);
-    CHECK(SearchBoxApplyKeys(state.Keys(), text, search).text_changed);
+    CHECK(ApplyEdits({*insert, *erase}, text, search).text_changed);
     CHECK(text == "a");
     CHECK(search.caret == 1);
 
-    state = {};
-    state.OnEvent(backspace);
-    state.OnEvent(typed);
-    CHECK(SearchBoxApplyKeys(state.Keys(), text, search).text_changed);
-    CHECK(text == "\xE7\x8C\xAB");
+    CHECK(ApplyEdits({*erase, *insert}, text, search).text_changed);
+    CHECK(text == "猫");
     CHECK(search.caret == 3);
 
-    state = {};
-    WindowEvent enter = MakeEvent(WindowEventType::KeyPress);
-    enter.key = Key::Enter;
-    state.OnEvent(enter);
-    state.OnEvent(backspace);
-    const auto edit = SearchBoxApplyKeys(state.Keys(), text, search);
+    const auto edit = ApplyEdits({*finish, *erase}, text, search);
     CHECK(edit.redraw);
     CHECK(!edit.text_changed);
     CHECK(!search.focused);
-    CHECK(text == "\xE7\x8C\xAB");
+    CHECK(text == "猫");
 }
 
+static void CheckSearchNavigation()
+{
+    std::string text;
+    SearchBoxState search{.focused = true, .caret = 0};
+
+    const std::initializer_list<EditEvent> insert = {
+        {EditAction::InsertText, "a"},
+        {EditAction::InsertText, "\xE7\x8C\xAB"},
+    };
+    const SearchBoxEdit inserted = ApplyEdits(insert, text, search);
+    CHECK(inserted.text_changed);
+    CHECK(inserted.redraw);
+    CHECK(text == "a\xE7\x8C\xAB");
+    CHECK(search.caret == 4);
+
+    // Caret movement follows UTF-8 code points, not bytes.
+    CHECK(!ApplyEdits({{EditAction::Left}}, text, search).text_changed);
+    CHECK(search.caret == 1);
+    CHECK(ApplyEdits({{EditAction::InsertText, "b"}}, text, search).text_changed);
+    CHECK(text == "ab\xE7\x8C\xAB");
+    CHECK(search.caret == 2);
+    ApplyEdits({{EditAction::Left}, {EditAction::Right}}, text, search);
+    CHECK(search.caret == 2);
+    CHECK(ApplyEdits({{EditAction::Delete}}, text, search).text_changed);
+    CHECK(text == "ab");
+    CHECK(search.caret == 2);
+    CHECK(ApplyEdits({{EditAction::Backspace}}, text, search).text_changed);
+    CHECK(text == "a");
+    CHECK(search.caret == 1);
+
+    ApplyEdits({{EditAction::Home}}, text, search);
+    CHECK(search.caret == 0);
+    ApplyEdits({{EditAction::End}}, text, search);
+    CHECK(search.caret == 1);
+
+    // An out-of-range caret is clamped before editing.
+    search.caret = 99;
+    ApplyEdits({{EditAction::Left}}, text, search);
+    CHECK(search.caret == 0);
+
+    const SearchBoxEdit escape = ApplyEdits({{EditAction::Escape}}, text, search);
+    CHECK(escape.text_changed);
+    CHECK(escape.redraw);
+    CHECK(text.empty());
+    CHECK(search.caret == 0);
+    CHECK(!search.focused);
+
+    // Unfocused boxes ignore keys and keep their text.
+    text = "abc";
+    search = SearchBoxState{.focused = false, .caret = 1};
+    const SearchBoxEdit ignored = ApplyEdits({{EditAction::Backspace}}, text, search);
+    CHECK(!ignored.redraw);
+    CHECK(!ignored.text_changed);
+    CHECK(text == "abc");
+    CHECK(search.caret == 1);
+
+    // Enter stops editing without changing the text.
+    search = SearchBoxState{.focused = true, .caret = 3};
+    const SearchBoxEdit enter = ApplyEdits({{EditAction::Enter}}, text, search);
+    CHECK(enter.redraw);
+    CHECK(!enter.text_changed);
+    CHECK(!search.focused);
+    CHECK(text == "abc");
+
+    // A key press while the caret is blinked off requests a redraw.
+    search = SearchBoxState{.focused = true, .caret = 3, .caret_on = false};
+    const SearchBoxEdit blink = ApplyEdits({{EditAction::Left}}, text, search);
+    CHECK(blink.redraw);
+    CHECK(search.caret_on);
+}
+
+static void CheckSearchTick()
+{
+    SearchBoxState search;
+    CHECK(!SearchBoxTick(search, 1.0f));
+
+    search.focused = true;
+    search.blink_deadline = kCaretBlinkPeriod;
+    CHECK(!SearchBoxTick(search, 0.4));
+    CHECK(search.caret_on);
+    CHECK(SearchBoxTick(search, 0.6));
+    CHECK(!search.caret_on);
+    CHECK_NEAR(search.blink_deadline, 1.13, 1e-9);
+    CHECK(SearchBoxTick(search, 1.2));
+    CHECK(search.caret_on);
+    CHECK(!SearchBoxTick(search, 1.3));
+
+    search.focused = false;
+    CHECK(!SearchBoxTick(search, 2.0));
+    CHECK(search.caret_on);
 }
 
 int main()
 {
-    input::InputState state;
-
-    CHECK_NEAR(state.ScrollDelta(), 0.0, 1e-9);
-    CHECK(state.Keys().empty());
-
-    CheckScroll(state);
-    CheckTextAndKeys(state);
+    CheckScroll();
+    CheckTextAndKeys();
     CheckSearchEdits();
+    CheckSearchNavigation();
+    CheckSearchTick();
 
     if (g_failures != 0)
     {

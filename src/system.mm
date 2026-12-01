@@ -1,10 +1,10 @@
 // Standard library headers
 #include <algorithm>
 #include <cctype>
-#include <chrono>
 #include <cstdint>
 #include <errno.h>
 #include <libproc.h>
+#include <limits>
 #include <mach/mach.h>
 #include <memory>
 #include <signal.h>
@@ -13,6 +13,7 @@
 #include <sys/proc.h>
 #include <sys/resource.h>
 #include <sys/sysctl.h>
+#include <time.h>
 #include <unistd.h>
 #include <unordered_map>
 #include <unordered_set>
@@ -24,22 +25,48 @@
 #include <CoreFoundation/CoreFoundation.h>
 #import <CoreGraphics/CoreGraphics.h>
 #include <IOKit/IOKitLib.h>
+
+#include <vk_window_lib/application.hpp>
+
 #include "system.hpp"
 
 using CFRef = std::unique_ptr<const void, decltype(&CFRelease)>;
 
-namespace sys
+double SampleClockSeconds()
 {
-namespace
-{
-
-double NowSeconds()
-{
-    using namespace std::chrono;
-    return duration<double>(steady_clock::now().time_since_epoch()).count();
+    return static_cast<double>(clock_gettime_nsec_np(CLOCK_MONOTONIC_RAW)) / 1e9;
 }
 
-void MemoryStats(double& app, double& wired, double& compressed, double& cached, double& used, double& total)
+static bool ListProcessIds(std::vector<pid_t>& pids)
+{
+    const int size_hint = proc_listpids(PROC_ALL_PIDS, 0, nullptr, 0);
+
+    if (size_hint <= 0) return false;
+
+    constexpr std::size_t max_pids = std::numeric_limits<int>::max() / sizeof(pid_t);
+    const auto hint = (static_cast<std::size_t>(size_hint) + sizeof(pid_t) - 1) / sizeof(pid_t);
+    std::size_t capacity = std::max(pids.capacity(), hint);
+    for (int attempt = 0; attempt < 3 && capacity <= max_pids; ++attempt)
+    {
+        pids.resize(capacity);
+        const int buffer_bytes = static_cast<int>(capacity * sizeof(pid_t));
+        const int bytes_read = proc_listpids(PROC_ALL_PIDS, 0, pids.data(), buffer_bytes);
+
+        if (bytes_read <= 0 || bytes_read > buffer_bytes || bytes_read % sizeof(pid_t) != 0) return false;
+
+        if (bytes_read < buffer_bytes)
+        {
+            pids.resize(static_cast<std::size_t>(bytes_read) / sizeof(pid_t));
+            std::erase_if(pids, [](pid_t pid) { return pid <= 0; });
+            return true;
+        }
+
+        capacity += std::max<std::size_t>(1, capacity / 2);
+    }
+    return false;
+}
+
+static void MemoryStats(mach_port_t host, double& app, double& wired, double& compressed, double& cached, double& used, double& total)
 {
     const long page_size = sysconf(_SC_PAGESIZE);
     const long phys_pages = sysconf(_SC_PHYS_PAGES);
@@ -47,7 +74,7 @@ void MemoryStats(double& app, double& wired, double& compressed, double& cached,
 
     vm_statistics64_data_t vm{};
     mach_msg_type_number_t count = HOST_VM_INFO64_COUNT;
-    if (host_statistics64(mach_host_self(), HOST_VM_INFO64, (host_info64_t)&vm, &count) == KERN_SUCCESS)
+    if (host_statistics64(host, HOST_VM_INFO64, (host_info64_t)&vm, &count) == KERN_SUCCESS)
     {
         wired = (double)vm.wire_count * page_size;
         compressed = (double)vm.compressor_page_count * page_size;
@@ -63,7 +90,7 @@ void MemoryStats(double& app, double& wired, double& compressed, double& cached,
     if (used > total) used = total;
 }
 
-std::string ProcNameStr(int pid)
+static std::string ProcNameStr(int pid)
 {
     char buf[PROC_PIDPATHINFO_MAXSIZE] = {0};
     const int n = proc_name(pid, buf, sizeof(buf));
@@ -72,7 +99,7 @@ std::string ProcNameStr(int pid)
     return std::string();
 }
 
-bool ReadProcessIdentity(int pid, ProcessIdentity& out)
+static bool ReadProcessIdentity(int pid, ProcessIdentity& out)
 {
     struct proc_bsdinfo info{};
     const int size = proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, sizeof(info));
@@ -83,7 +110,7 @@ bool ReadProcessIdentity(int pid, ProcessIdentity& out)
     return out.IsValid();
 }
 
-bool SystemDiskBytes(uint64_t& read, uint64_t& write)
+static bool SystemDiskBytes(uint64_t& read, uint64_t& write)
 {
     read = write = 0;
     io_iterator_t iter = 0;
@@ -115,24 +142,29 @@ bool SystemDiskBytes(uint64_t& read, uint64_t& write)
     return ok;
 }
 
+Sampler::HostPort::HostPort() : value(mach_host_self()) {}
+
+Sampler::HostPort::~HostPort()
+{
+    if (MACH_PORT_VALID(value)) mach_port_deallocate(mach_task_self(), value);
 }
 
 Sampler::Sampler()
 {
     std::vector<double> warm;
     SampleCores(warm);
-    prev_proc_time_ = NowSeconds();
+    prev_proc_time_ = SampleClockSeconds();
 
     SystemDiskBytes(prev_disk_read_, prev_disk_write_);
-    prev_disk_time_ = NowSeconds();
+    prev_disk_time_ = SampleClockSeconds();
 }
 
 void Sampler::SampleOverview(Overview& out)
 {
-    const double now = NowSeconds();
+    const double now = SampleClockSeconds();
 
     double app = 0, wired = 0, compressed = 0, cached = 0, used = 0, mem_total = 0;
-    MemoryStats(app, wired, compressed, cached, used, mem_total);
+    MemoryStats(host_port_.value, app, wired, compressed, cached, used, mem_total);
     out.mem_app = app;
     out.mem_wired = wired;
     out.mem_compressed = compressed;
@@ -142,9 +174,7 @@ void Sampler::SampleOverview(Overview& out)
     out.mem_percent = 0;
     if (mem_total > 0) out.mem_percent = used / mem_total * 100.0;
 
-    const int count = proc_listpids(PROC_ALL_PIDS, 0, nullptr, 0);
-    out.proc_count = 0;
-    if (count > 0) out.proc_count = count / (int)sizeof(pid_t);
+    if (ListProcessIds(pids_)) out.proc_count = static_cast<int>(pids_.size());
 
     uint64_t dr = 0, dw = 0;
     if (SystemDiskBytes(dr, dw))
@@ -182,7 +212,8 @@ bool Sampler::SampleCores(std::vector<double>& out)
     natural_t cpu_count = 0;
     processor_info_array_t info = nullptr;
     mach_msg_type_number_t msg_count = 0;
-    if (host_processor_info(mach_host_self(), PROCESSOR_CPU_LOAD_INFO, &cpu_count, &info, &msg_count) != KERN_SUCCESS) return false;
+    if (host_processor_info(host_port_.value, PROCESSOR_CPU_LOAD_INFO, &cpu_count, &info, &msg_count) != KERN_SUCCESS) return false;
+
     auto* loads = (processor_cpu_load_info_t)info;
 
     out.clear();
@@ -215,27 +246,21 @@ bool Sampler::SampleCores(std::vector<double>& out)
 bool Sampler::SampleProcs(std::vector<ProcInfo>& out)
 {
 
-    const int count = proc_listpids(PROC_ALL_PIDS, 0, nullptr, 0);
-    if (count <= 0) return false;
+    if (!ListProcessIds(pids_)) return false;
 
-    const int pid_count = count / (int)sizeof(pid_t);
     const int front = ForegroundPid();
     const std::unordered_set<int> app_pids = AppWindowPids();
     const std::unordered_map<int, std::string> display_names = AppDisplayNames();
-    std::vector<pid_t> pids((size_t)pid_count);
-    proc_listpids(PROC_ALL_PIDS, 0, pids.data(), (int)(pids.size() * sizeof(pid_t)));
 
-    const double now = NowSeconds();
+    const double now = SampleClockSeconds();
     const double dt = now - prev_proc_time_;
 
     out.clear();
     std::unordered_map<int, uint64_t> cur_cpu;
     std::unordered_map<int, DiskTick> cur_disk;
     std::unordered_map<int, uint64_t> cur_start_time;
-    for (pid_t pid : pids)
+    for (pid_t pid : pids_)
     {
-        if (pid <= 0) continue;
-
         struct proc_taskallinfo task_info{};
         const bool has_task_info = proc_pidinfo(pid, PROC_PIDTASKALLINFO, 0, &task_info, sizeof(task_info)) == sizeof(task_info) &&
                                    task_info.pbsd.pbi_pid == static_cast<uint32_t>(pid);
@@ -289,10 +314,7 @@ bool Sampler::SampleProcs(std::vector<ProcInfo>& out)
     return true;
 }
 
-namespace
-{
-
-bool SysctlString(const char* name, std::string& out)
+static bool SysctlString(const char* name, std::string& out)
 {
     char buf[512] = {0};
     size_t len = sizeof(buf);
@@ -304,13 +326,13 @@ bool SysctlString(const char* name, std::string& out)
     return false;
 }
 
-bool SysctlI64(const char* name, int64_t& out)
+static bool SysctlI64(const char* name, int64_t& out)
 {
     size_t len = sizeof(out);
     return sysctlbyname(name, &out, &len, nullptr, 0) == 0;
 }
 
-int AppleGpuCoreCount()
+static int AppleGpuCoreCount()
 {
     io_service_t service = IOServiceGetMatchingService(0, IOServiceMatching("AGXAccelerator"));
     if (!service) return 0;
@@ -325,7 +347,7 @@ int AppleGpuCoreCount()
     return cores;
 }
 
-std::string PciGpuName()
+static std::string PciGpuName()
 {
     CFMutableDictionaryRef matching = IOServiceMatching("IOPCIDevice");
     if (!matching) return {};
@@ -374,6 +396,28 @@ std::string PciGpuName()
     return name;
 }
 
+static double GpuUtilization(io_service_t service)
+{
+    CFTypeRef stats = IORegistryEntryCreateCFProperty(service, CFSTR("PerformanceStatistics"), kCFAllocatorDefault, 0);
+    if (!stats) return -1.0;
+
+    double utilization = -1.0;
+    if (CFGetTypeID(stats) == CFDictionaryGetTypeID())
+    {
+        const auto* dictionary = (CFDictionaryRef)stats;
+        const void* value = CFDictionaryGetValue(dictionary, CFSTR("Device Utilization %"));
+        if (!value) value = CFDictionaryGetValue(dictionary, CFSTR("Renderer Utilization %"));
+
+        double percentage = 0.0;
+        if (value && CFGetTypeID(value) == CFNumberGetTypeID() &&
+            CFNumberGetValue((CFNumberRef)value, kCFNumberDoubleType, &percentage) && percentage >= 0.0 && percentage <= 100.0)
+        {
+            utilization = percentage;
+        }
+    }
+
+    CFRelease(stats);
+    return utilization;
 }
 
 void SampleCpuInfo(CpuInfo& out)
@@ -426,7 +470,7 @@ void SampleGpuInfo(GpuInfo& out)
     if (agx_cores > 0)
     {
 
-        out.arch = sys::Tr("Apple GPU（集成）", "Apple GPU (Integrated)");
+        out.arch = Tr("Apple GPU（集成）", "Apple GPU (Integrated)");
         if (name.empty()) SysctlString("machdep.cpu.brand_string", name);
     }
     else
@@ -441,14 +485,14 @@ void SampleGpuInfo(GpuInfo& out)
         {
             if (name.empty())
             {
-                out.arch = sys::Tr("未知", "Unknown");
+                out.arch = Tr("未知", "Unknown");
             }
             else
             {
-                out.arch = sys::Tr("独立 GPU", "Discrete GPU");
+                out.arch = Tr("独立 GPU", "Discrete GPU");
             }
         }
-        if (name.empty()) name = sys::Tr("未知 GPU", "Unknown GPU");
+        if (name.empty()) name = Tr("未知 GPU", "Unknown GPU");
     }
     out.name = name;
 
@@ -460,18 +504,25 @@ void SampleGpuInfo(GpuInfo& out)
 double SampleGpuUtilization()
 {
     io_service_t service = IOServiceGetMatchingService(0, IOServiceMatching("AGXAccelerator"));
-    if (!service) return -1.0;
-    double util = -1.0;
-    CFTypeRef stats = IORegistryEntryCreateCFProperty(service, CFSTR("PerformanceStatistics"), kCFAllocatorDefault, 0);
-    if (stats && CFGetTypeID(stats) == CFDictionaryGetTypeID())
+    if (service)
     {
-        const void* value = CFDictionaryGetValue((CFDictionaryRef)stats, CFSTR("Device Utilization %"));
-        int v = 0;
-        if (value && CFGetTypeID(value) == CFNumberGetTypeID() && CFNumberGetValue((CFNumberRef)value, kCFNumberIntType, &v)) util = (double)v;
+        const double utilization = GpuUtilization(service);
+        IOObjectRelease(service);
+        if (utilization >= 0.0) return utilization;
     }
-    if (stats) CFRelease(stats);
-    IOObjectRelease(service);
-    return util;
+
+    io_iterator_t services = 0;
+    if (IOServiceGetMatchingServices(kIOMainPortDefault, IOServiceMatching("IOAccelerator"), &services) != KERN_SUCCESS) return -1.0;
+
+    double utilization = -1.0;
+    while ((service = IOIteratorNext(services)))
+    {
+        utilization = GpuUtilization(service);
+        IOObjectRelease(service);
+        if (utilization >= 0.0) break;
+    }
+    IOObjectRelease(services);
+    return utilization;
 }
 
 int TerminateProcess(ProcessIdentity process, int sig, int* out_errno)
@@ -496,11 +547,6 @@ bool ProcessExists(ProcessIdentity process)
 
     return current == process;
 }
-
-}
-
-namespace sys
-{
 
 std::unordered_set<int> AppWindowPids()
 {
@@ -577,4 +623,175 @@ bool SystemDarkMode()
            CFStringCompare((CFStringRef)value.get(), CFSTR("Dark"), 0) == kCFCompareEqualTo;
 }
 
+// Native desktop services used by the application.
+
+static void UnpremultiplyRgba(std::vector<uint8_t>& pixels)
+{
+    for (size_t i = 0; i < pixels.size(); i += 4)
+    {
+        const uint32_t alpha = pixels[i + 3];
+
+        if (alpha == 0)
+        {
+            pixels[i] = 0;
+            pixels[i + 1] = 0;
+            pixels[i + 2] = 0;
+            continue;
+        }
+
+        if (alpha == 255) continue;
+
+        for (size_t channel = 0; channel < 3; ++channel)
+        {
+            const uint32_t premultiplied = pixels[i + channel];
+            uint32_t straight = (premultiplied * 255 + alpha / 2) / alpha;
+            if (straight > 255) straight = 255;
+            pixels[i + channel] = static_cast<uint8_t>(straight);
+        }
+    }
+}
+
+vk_window_lib::Texture LoadAppIcon(vk_window_lib::Window& window, int pid)
+{
+    @autoreleasepool
+    {
+        constexpr int kSize = 32;
+        NSRunningApplication* app = [NSRunningApplication runningApplicationWithProcessIdentifier:(pid_t)pid];
+        NSImage* image = app.icon;
+        NSRect bounds = NSMakeRect(0, 0, kSize, kSize);
+        CGImageRef icon = [image CGImageForProposedRect:&bounds context:nil hints:nil];
+        if (!icon) return {};
+
+        std::vector<uint8_t> pixels(kSize * kSize * 4);
+        CFRef color_space(CGColorSpaceCreateWithName(kCGColorSpaceSRGB), CFRelease);
+        if (!color_space) return {};
+
+        CFRef context(
+            CGBitmapContextCreate(
+                pixels.data(),
+                kSize,
+                kSize,
+                8,
+                kSize * 4,
+                (CGColorSpaceRef)color_space.get(),
+                static_cast<CGBitmapInfo>(static_cast<uint32_t>(kCGImageAlphaPremultipliedLast) |
+                                           static_cast<uint32_t>(kCGBitmapByteOrder32Big))),
+            CFRelease);
+        if (!context) return {};
+
+        CGContextDrawImage((CGContextRef)context.get(), CGRectMake(0, 0, kSize, kSize), icon);
+        UnpremultiplyRgba(pixels);
+        return window.CreateTexture({kSize, kSize}, pixels);
+    }
+}
+
+std::string ReadClipboardUtf8()
+{
+    @autoreleasepool
+    {
+        NSString* text = [[NSPasteboard generalPasteboard] stringForType:NSPasteboardTypeString];
+        if (!text || !text.UTF8String) return {};
+        std::string out = text.UTF8String;
+
+        out.erase(std::remove_if(out.begin(), out.end(), [](char ch) { return ch == '\n' || ch == '\r'; }), out.end());
+        return out;
+    }
+}
+
+void OpenUrl(const char* url)
+{
+    if (!url || !*url) return;
+    @autoreleasepool
+    {
+        NSString* str = [NSString stringWithUTF8String:url];
+        NSURL* nsurl = nil;
+        if (str) nsurl = [NSURL URLWithString:str];
+        if (nsurl) [[NSWorkspace sharedWorkspace] openURL:nsurl];
+    }
+}
+
+void ErrorSheet(void* native_window, const char* title, const char* message)
+{
+    NSWindow* window = (__bridge NSWindow*)native_window;
+    if (!window) return;
+
+    @autoreleasepool
+    {
+        NSString* title_text = @"";
+        NSString* message_text = @"";
+
+        if (title) title_text = [NSString stringWithUTF8String:title];
+
+        if (message) message_text = [NSString stringWithUTF8String:message];
+
+        NSAlert* alert = [[NSAlert alloc] init];
+        alert.alertStyle = NSAlertStyleCritical;
+        alert.messageText = title_text;
+        alert.informativeText = message_text;
+        [alert addButtonWithTitle:@"OK"];
+        [alert beginSheetModalForWindow:window
+                      completionHandler:^(NSModalResponse response) {
+                        (void)response;
+                        [alert release];
+                      }];
+    }
+}
+
+void ConfirmSheet(void* native_window, const char* title, const char* message, const char* ok_label, const char* cancel_label,
+                  void (*on_done)(int choice, void* user), void* user)
+{
+    NSWindow* window = (__bridge NSWindow*)native_window;
+    if (!window)
+    {
+        if (on_done) on_done(0, user);
+        return;
+    }
+
+    @autoreleasepool
+    {
+        NSAlert* alert = [[NSAlert alloc] init];
+        if (title)
+        {
+            alert.messageText = [NSString stringWithUTF8String:title];
+        }
+        else
+        {
+            alert.messageText = @"";
+        }
+        if (message)
+        {
+            alert.informativeText = [NSString stringWithUTF8String:message];
+        }
+        else
+        {
+            alert.informativeText = @"";
+        }
+        if (ok_label)
+        {
+            [alert addButtonWithTitle:[NSString stringWithUTF8String:ok_label]];
+        }
+        else
+        {
+            [alert addButtonWithTitle:@"OK"];
+        }
+        if (cancel_label)
+        {
+            [alert addButtonWithTitle:[NSString stringWithUTF8String:cancel_label]];
+        }
+        else
+        {
+            [alert addButtonWithTitle:@"Cancel"];
+        }
+
+        [alert beginSheetModalForWindow:window
+                      completionHandler:^(NSModalResponse response) {
+                        if (on_done)
+                        {
+                            int choice = 0;
+                            if (response == NSAlertFirstButtonReturn) choice = 1;
+                            on_done(choice, user);
+                        }
+                        [alert release];
+                      }];
+    }
 }

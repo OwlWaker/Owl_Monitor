@@ -1,8 +1,10 @@
 #pragma once
 
+#include <algorithm>
 #include <cstddef>
 #include <functional>
 #include <map>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -16,9 +18,6 @@
 
 using vk_window_lib::TextAlign;
 using vk_window_lib::Window;
-
-namespace owl_detail
-{
 
 constexpr Color WithAlpha(Color color, float alpha)
 {
@@ -122,27 +121,22 @@ inline constexpr Palette kDarkTheme{
 inline constexpr const char* kNavLabelsZh[kNavCount] = {"性能", "进程", "设置", "关于"};
 inline constexpr const char* kNavLabelsEn[kNavCount] = {"Performance", "Processes", "Settings", "About"};
 
-}
+inline constexpr float kRedrawMargin = 2.0f;
 
-using Palette = owl_detail::Palette;
-using owl_detail::WithAlpha;
-using owl_detail::kDarkTheme;
-using owl_detail::kLightTheme;
-using owl_detail::kNavLabelsEn;
-using owl_detail::kNavLabelsZh;
-using owl_detail::kPageCornerRadius;
-using owl_detail::kSearchWidth;
-using owl_detail::kTitleBarH;
-using owl_detail::kWindowCornerRadius;
+RectF IntersectRects(RectF left, RectF right);
+void ExpandDamage(std::optional<RectF>& damage, RectF rect);
 
-// Records the laid-out page while the window is idle, then submits the same commands in order.
+// Records one frame while the window is idle so text can be prepared before drawing starts.
 class Frame
 {
   public:
-    Frame(Window& window, const Palette& theme) : palette(theme), window_(window) {}
+    Frame(Window& window, const Palette& theme, std::optional<RectF> region)
+        : palette(theme), window_(window), region_(region)
+    {
+    }
 
-    void Clear();
     bool Present(Color background);
+    bool Intersects(RectF bounds) const;
 
     void DrawRect(RectF rect, Color color)
     {
@@ -275,13 +269,15 @@ class Frame
 
     using Command = std::variant<Rectangle, RoundedRect, RoundedOutline, Line, Circle, CircleOutline, Scissor, EndScissor, Image, Text>;
 
+    void Submit() const;
+
     Window& window_;
+    const std::optional<RectF> region_;
     std::vector<Command> commands_;
     std::unordered_map<float, std::string> text_by_size_;
     std::unordered_map<float, std::map<std::string, float, std::less<>>> text_widths_;
     std::unordered_map<float, vk_window_lib::LineMetrics> line_metrics_;
 };
 
-RectF SlotRight(RectF row, float width, float height, float inset = 16.0f);
 void DrawFittedText(Frame& frame, RectF box, std::string_view text, float size, Color color,
                     TextAlign align = TextAlign::Left);

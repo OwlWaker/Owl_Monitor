@@ -6,10 +6,12 @@
 #include <unordered_set>
 #include <vector>
 
-// System declarations
-namespace sys
-{
+#include <mach/port.h>
+#include <sys/types.h>
 
+#include <vk_window_lib/texture.hpp>
+
+// System sampling and process data.
 struct ProcessIdentity
 {
     int pid = 0;
@@ -74,6 +76,9 @@ struct ProcInfo
     bool frontmost = false;
 };
 
+// Monotonic sampling time in seconds, including time spent asleep.
+double SampleClockSeconds();
+
 class Sampler
 {
   public:
@@ -88,6 +93,14 @@ class Sampler
     bool SampleProcs(std::vector<ProcInfo>& out);
 
   private:
+    struct HostPort
+    {
+        HostPort();
+        ~HostPort();
+
+        const mach_port_t value;
+    };
+
     struct CoreTick
     {
         uint64_t total = 0;
@@ -99,6 +112,8 @@ class Sampler
         uint64_t write = 0;
     };
 
+    HostPort host_port_;
+    std::vector<pid_t> pids_;
     double prev_proc_time_ = 0;
     std::vector<CoreTick> prev_cores_;
     std::unordered_map<int, uint64_t> prev_proc_cpu_;
@@ -140,4 +155,12 @@ void SampleGpuInfo(GpuInfo& out);
 
 double SampleGpuUtilization();
 
-}
+// Native desktop services.
+vk_window_lib::Texture LoadAppIcon(vk_window_lib::Window& window, int pid);
+std::string ReadClipboardUtf8();
+void OpenUrl(const char* url);
+
+void ErrorSheet(void* native_window, const char* title, const char* message);
+
+void ConfirmSheet(void* native_window, const char* title, const char* message, const char* ok_label, const char* cancel_label,
+                  void (*on_done)(int choice, void* user), void* user);

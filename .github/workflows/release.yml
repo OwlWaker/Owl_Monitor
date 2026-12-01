@@ -22,12 +22,12 @@ jobs:
 
       - name: Configure & Build
         run: |
-          cmake --preset macos
-          cmake --build --preset macos
+          cmake --preset macos-release
+          cmake --build --preset macos-release
 
       - name: Run unit tests
-        run: ctest --test-dir build/macos --output-on-failure
+        run: ctest --test-dir build/macos-release --output-on-failure
 
       - name: Package DMG
         run: |
-          ./scripts/package_dmg.sh
+          ./scripts/package_dmg.sh --binary build/macos-release/target/owl_monitor

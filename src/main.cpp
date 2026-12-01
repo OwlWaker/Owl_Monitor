@@ -1,100 +1,51 @@
 #include <algorithm>
 #include <cstdio>
 #include <exception>
-#include <optional>
 
 #include <vk_window_lib/application.hpp>
 #include "owl_monitor.hpp"
 
 int main()
 {
-    using namespace vk_window_lib;
-
     try
     {
-        Application application;
-        Window window(CreateWindowOptions());
+        vk_window_lib::Application application;
+        vk_window_lib::Window window(CreateWindowOptions());
         TaskManager task_manager(window);
 
         task_manager.Resize(window.GetSize());
         window.SetLiveResizeCallback([&] {
             task_manager.Resize(window.GetSize());
-            const Point mouse = window.GetMousePosition();
-            task_manager.DrawFrame({mouse.x, mouse.y});
+            task_manager.RequestFullRedraw();
+            task_manager.DrawFrame();
         });
 
         window.Show();
+        task_manager.HandleEvent({.type = vk_window_lib::WindowEventType::PointerEnter});
 
-        bool need_redraw = true;
-        double last = Application::Now();
+        constexpr double kPresentationRetryDelay = 1.0 / 60.0;
         while (application.PollEvents())
         {
-            input::InputState input;
-            std::optional<Point> click;
-            bool close_requested = false;
-            WindowEvent event;
+            vk_window_lib::WindowEvent event;
             while (window.PollEvent(event))
             {
-                if (event.type == WindowEventType::CloseRequested)
-                {
-                    close_requested = true;
-                    break;
-                }
+                if (event.type == vk_window_lib::WindowEventType::CloseRequested) return 0;
 
-                input.OnEvent(event);
-                switch (event.type)
-                {
-                case WindowEventType::MousePress:
-                    if (event.button == MouseButton::Left) click = event.position;
-
-                    break;
-
-                case WindowEventType::FocusLost: click.reset(); break;
-
-                case WindowEventType::Resized:
-                    need_redraw |= task_manager.Resize(event.size);
-                    break;
-
-                case WindowEventType::PointerMove:
-                case WindowEventType::PointerEnter:
-                case WindowEventType::PointerLeave:
-                case WindowEventType::Refresh:
-                case WindowEventType::FramebufferResized:
-                case WindowEventType::Restored:
-                case WindowEventType::Unmaximized: need_redraw = true; break;
-                default: break;
-                }
+                task_manager.HandleEvent(event);
             }
 
-            if (close_requested) break;
+            task_manager.Update(vk_window_lib::Application::Now());
+            const bool presented = task_manager.DrawFrame();
+            double wait = task_manager.NextDeadline() - vk_window_lib::Application::Now();
 
-            const double now = Application::Now();
-            const float dt = static_cast<float>(std::min(now - last, 0.1));
-            last = now;
+            if (!presented && window.IsPresentable()) wait = std::min(wait, kPresentationRetryDelay);
 
-            need_redraw |= task_manager.Update(input.ScrollDelta(), input.Keys(), dt);
-            need_redraw |= click.has_value();
-
-            if (need_redraw)
-            {
-                Point mouse;
-                if (click) mouse = *click;
-
-                else mouse = window.GetMousePosition();
-
-                task_manager.DrawFrame({mouse.x, mouse.y, click.has_value()});
-                need_redraw = window.NeedsPresentationRetry();
-                if (need_redraw) application.WaitEvents(0.016);
-            }
-            else
-            {
-                application.WaitEvents(0.02);
-            }
+            if (wait > 0.0) application.WaitEvents(wait);
         }
     }
     catch (const std::exception& error)
     {
-        std::fprintf(stderr, "[ERROR] Startup failed: %s\n", error.what());
+        std::fprintf(stderr, "[ERROR] Application failed: %s\n", error.what());
         return 1;
     }
 }

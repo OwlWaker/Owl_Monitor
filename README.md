@@ -34,6 +34,7 @@ OwlMonitor draws inspiration from the Windows 11 Task Manager: it groups process
 - **CPU**: overall utilization chart and an S / P / E logical-core grid with a per-core sparkline
 - **Memory**: usage curve + App / Wired / Compressed / Cached segments
 - **GPU**: usage curve + architecture / memory info
+- The charts use actual sample times and share the same time axis across devices.
 
 ### Processes page
 - **Apps / Background processes** grouping (by window ownership, not just focus; minimized apps included)
@@ -43,11 +44,12 @@ OwlMonitor draws inspiration from the Windows 11 Task Manager: it groups process
 - **Search box** (self-drawn immediate-mode text field: caret, ←/→/Home/End, ⌘V, Esc clears) to filter by process display name / process name / PID
 - **Pinned header and Total row**: the column header and the summary row stay fixed at the top and touch each other; only the groups below scroll
 - **Scrollbar + mouse-wheel clamping** (no blank space after collapsing groups)
-- **End process**: selecting a row enables the **End process** button in the page header; it shows a native confirmation sheet, first requests a graceful exit (SIGTERM), then offers a force end (SIGKILL) if it doesn't exit in time
+- **End process**: selecting a row enables the **End process** button in the page header. The app asks before sending SIGTERM and again before sending SIGKILL if the process stays alive. Only one end-process request can be active at a time.
 - **Dark / light theme** (follows system) and **interface language follows system**
 
 ### Settings page
 - **Refresh intervals** as segmented options: performance page 0.5 / 1 / 2 / 5 s, process list 1 / 2 / 5 / 10 s
+- The process list refreshes as soon as its page becomes visible. While the page is out of view, it samples at five times the selected interval.
 - **End-process wait time** (1 / 2 / 5 / 10 s) before the force-quit offer kicks in
 - Shows the system theme, lets you turn **Liquid Glass** on or off under **Appearance**, and offers **Reset to defaults**
 - Values apply immediately; they are kept for the current session only (not persisted yet)
@@ -70,7 +72,7 @@ OwlMonitor draws inspiration from the Windows 11 Task Manager: it groups process
 ```sh
 cmake --preset macos
 cmake --build --preset macos
-./target/owl_monitor
+./build/macos/target/owl_monitor
 ctest --test-dir build/macos --output-on-failure
 ```
 
@@ -88,9 +90,13 @@ See [`docs/BUILDING.md`](docs/BUILDING.md) for the full build and packaging guid
 
 ## Package (.app / DMG)
 
+Build with the `macos-release` preset before packaging. Run either packaging command depending on whether you need the DMG.
+
 ```sh
-./scripts/package_dmg.sh --app   # dist/OwlMonitor.app; refresh dist/OwlMonitor.zip if present
-./scripts/package_dmg.sh         # dist/OwlMonitor.app + dist/OwlMonitor.dmg
+cmake --preset macos-release
+cmake --build --preset macos-release
+./scripts/package_dmg.sh --app
+./scripts/package_dmg.sh
 ```
 
 The script assembles `OwlMonitor.app` (Info.plist, `AppIcon.icns` generated from `icon/*.png`), copies the Homebrew `libMoltenVK.dylib` into `Contents/Frameworks` and rewrites the executable's reference to it, then signs the bundle and clears the quarantine attribute. If `dist/OwlMonitor.zip` already exists, it refreshes the archive from that same app bundle. The app version comes from the latest git tag (`v0.2.3` → `0.2.3`); without a tag, the executable displays `dev` and the bundle metadata uses `1.0`. Without `CODESIGN_IDENTITY` it applies an **ad-hoc signature**, which is enough for macOS to offer *Open Anyway* instead of reporting a damaged app:
@@ -101,24 +107,22 @@ CODESIGN_IDENTITY="Developer ID Application: Your Name (TEAMID)" ./scripts/packa
 
 ## Directory structure
 
-The source tree stays flat: public headers stay in `src/`, while implementation files are split
-by application responsibility.
+The source tree is flat. Start with the event loop in `main.cpp` and follow the same sequence in `owl_monitor.cpp`.
 
 ```
 src/
 ├── main.cpp                     # application entry point and event loop
-├── input.cpp                    # event-to-input state translation
-├── owl_monitor.cpp              # task manager lifecycle and frame submission
-├── overview.cpp                 # overview page and charts
-├── platform_macos.mm            # AppKit icons, clipboard, URL and confirmation sheet
-├── processes.cpp                # process table and process actions
-├── settings.cpp                 # settings and about pages
-├── ui.cpp                       # shared widgets, layout, and chart drawing
-├── ui_internal.hpp              # private drawing context and theme definitions
-└── system.mm                    # system sampling and native AppKit integration
+├── owl_monitor.cpp              # startup, events, scheduled updates, and frame submission
+├── owl_monitor.hpp              # application state, input actions, and shared declarations
+├── overview.cpp                 # performance overview and charts
+├── processes.cpp                # process table, sorting, and termination flow
+├── system.hpp                   # system sampling and native service declarations
+├── system.mm                    # macOS sampling, icons, clipboard, links, and dialogs
+├── ui.cpp                       # drawing, layout, settings, and about pages
+└── ui_internal.hpp              # private drawing context and theme definitions
 tests/
 ├── test_owl_monitor.cpp         # pure unit tests (rect, color, history)
-├── test_input.cpp               # input bridge tests (event translation, per-frame reset)
+├── test_input.cpp               # input bridge tests (event translation and search editing)
 └── render_smoke.cpp             # GPU readback smoke test (opt-in, OWL_BUILD_GPU_TESTS)
 deps/vk_window_lib/              # vendored vk_window_lib 1.1.0 + its trimmed GLFW sources
 docs/API.md                      # application API and behavior contract
@@ -129,11 +133,10 @@ scripts/package_dmg.sh           # .app / DMG packaging
 
 ## Code structure
 
-- **Application code**: the app and existing tests link the same implementation target.
-  `main.cpp` supplies the desktop entry point.
-- **UI implementation**: `ui.cpp` owns shared widgets and chart primitives; page-specific
-  drawing lives in `overview.cpp`, `processes.cpp` and `settings.cpp`. `ui_internal.hpp` is
-  private to these implementation files.
+- The app and existing tests link the same implementation target. The desktop entry point delegates event handling, scheduled
+  updates, and drawing to `TaskManager` in `owl_monitor.cpp`.
+- `ui.cpp` contains shared drawing and layout code alongside Settings and About. Performance charts live in `overview.cpp`.
+  The Processes page and its actions live together in `processes.cpp`.
 - **vk_window_lib**: the vendored static library owns windows, native input, text shaping and
   the Vulkan/MoltenVK backend.
 - **Layout**: there is **no layout engine**. `UiLayout::Compute` computes the sidebar, title bar
@@ -152,21 +155,23 @@ scripts/package_dmg.sh           # .app / DMG packaging
 
 ## Rendering architecture
 
-The app handles clicks before preparing the visible page. It queries text metrics, prepares glyphs, and uploads new process
-icons before drawing the page through the library.
+The app updates page and control state in window-event order, then runs scheduled updates and draws once for the batch.
+It waits for input or the next sampling, caret blink, process-exit, or presentation retry deadline.
 
-- **Text**: the app prepares the visible page's labels with `CacheText` before `Redraw`.
+- **Text**: before `Redraw` or `RedrawRegion`, the app measures text and prepares the labels it will draw with `CacheText`.
   The library handles horizontal alignment and reports missing cached glyphs as `FontUsageError`.
-- **Drawing**: the app calls drawing methods between `Redraw` and `Present`.
-  The library handles drawing in logical points and clipping via `PushScissor` and `PopScissor`.
-- **Icons**: AppKit supplies the icons. The library converts and uploads them as straight sRGB RGBA8.
-  The app caches textures until their processes leave the sampled list.
+- **Drawing**: the app calls drawing methods between `Redraw` or `RedrawRegion` and `Present`.
+  The library handles logical-point coordinates and clipping via `PushScissor` and `PopScissor`.
+- **Partial redraw**: state changes mark rectangles such as the old and new hover targets, the search box, or the process list.
+  The app submits the current content for their combined region and lets `RedrawRegion` clip to it. A clean canvas needs no
+  submission. The first frame, canvas or appearance changes, unavailable partial draws, and presentation retries use `Redraw`.
+- **Icons**: AppKit supplies the icons. The app converts them to straight sRGB RGBA8 and uploads them through the library before drawing.
+  It caches textures until their processes leave the sampled list.
 
 ## Known limitations
 
 - Per-process **network / GPU** stats on macOS require private frameworks (`libtop` / `libIOReport`) or the `nettop` subprocess; currently **not implemented**. Disk / CPU / memory use public APIs.
 - Some system / daemon processes (root, SIP-protected) may hide names and data, shown as **N/A**.
-- Ending a process may fail for ones without permission (`EPERM`) or already gone (`ESRCH`); the UI handles this without side effects.
 
 ---
 
@@ -206,6 +211,7 @@ OwlMonitor 借鉴 Windows 11 任务管理器的体验，把进程按 **应用 / 
 - **CPU**：总体利用率曲线和 S / P / E 逻辑核心网格，每核单独显示占用曲线
 - **内存**：使用曲线 + App / 联动 / 被压缩 / 已缓存 分段条
 - **GPU**：使用率曲线 + 架构 / 显存信息
+- 曲线按实际采样时间绘制，各设备共用同一时间轴。
 
 ### 进程页
 - **应用 / 后台进程** 分组（基于是否拥有窗口，非仅当前焦点，最小化应用也计入）
@@ -215,11 +221,12 @@ OwlMonitor 借鉴 Windows 11 任务管理器的体验，把进程按 **应用 / 
 - **搜索框**（自绘即时模式文本框：光标移动 / 退格 / 粘贴，Esc 清空）：按显示名称 / 进程名 / PID 过滤
 - **固定表头与 Total 行**：列标题与总计行固定在顶部并紧贴排列，只有下面的分组列表滚动
 - **滚动条 + 滚轮滚动限位**（折叠分组后不会滚出空白）
-- **结束进程**：选中进程后，页面标题旁的**结束进程**按钮变为可用；点击弹出系统原生确认框，先请求正常退出（SIGTERM），超时未退出可强制结束（SIGKILL）
+- **结束进程**：选中进程后，页面标题旁的**结束进程**按钮变为可用。应用在发送 SIGTERM 前请求确认，超时未退出时会再次确认，随后才可能发送 SIGKILL。一次只处理一个结束请求。
 - **深浅色主题**（跟随系统）、**界面语言跟随系统**
 
 ### 设置页
 - **刷新间隔**用分段选项调整：性能页 0.5 / 1 / 2 / 5 秒，进程列表 1 / 2 / 5 / 10 秒
+- 进程页一显示就刷新。页面不可见时，按所选间隔的五倍采样。
 - **结束进程等待时间**（1 / 2 / 5 / 10 秒）：超过该时间仍未退出才会提示强制结束
 - 显示系统主题，可从**外观**里开启或关闭**液态玻璃**，并提供**恢复默认设置**按钮
 - 改完立即生效；目前只在本次运行内保留（尚未持久化到磁盘）
@@ -242,7 +249,7 @@ OwlMonitor 借鉴 Windows 11 任务管理器的体验，把进程按 **应用 / 
 ```sh
 cmake --preset macos
 cmake --build --preset macos
-./target/owl_monitor
+./build/macos/target/owl_monitor
 ctest --test-dir build/macos --output-on-failure
 ```
 
@@ -260,9 +267,13 @@ brew install molten-vk vulkan-headers shaderc
 
 ## 打包（.app / DMG）
 
+打包前先用 `macos-release` 预设构建，再根据是否需要 DMG 选择一条打包命令。
+
 ```sh
-./scripts/package_dmg.sh --app   # 产出 dist/OwlMonitor.app；若 zip 已存在也会同步更新
-./scripts/package_dmg.sh         # 产出 dist/OwlMonitor.app 与 dist/OwlMonitor.dmg
+cmake --preset macos-release
+cmake --build --preset macos-release
+./scripts/package_dmg.sh --app
+./scripts/package_dmg.sh
 ```
 
 脚本会组装 `OwlMonitor.app`（Info.plist、由 `icon/*.png` 生成的 `AppIcon.icns`），把 Homebrew 的 `libMoltenVK.dylib` 拷进 `Contents/Frameworks` 并改写可执行文件对它的引用，然后签名并清除 quarantine 属性。如果 `dist/OwlMonitor.zip` 已存在，脚本会用同一个应用包更新归档。应用版本取自最近的 git 标签（`v0.2.3` → `0.2.3`）；无标签时，可执行文件显示 `dev`，应用包元数据使用 `1.0`。未设置 `CODESIGN_IDENTITY` 时自动做 **ad-hoc 签名**，足以让 macOS 给出「仍要打开」而不是报「已损坏」：
@@ -273,23 +284,22 @@ CODESIGN_IDENTITY="Developer ID Application: 你的名字 (TEAMID)" ./scripts/pa
 
 ## 目录结构
 
-源码树保持单层 `src/`：公开头文件留在 `src/`，实现文件按应用职责拆分。
+源码集中在单层目录。可以先读 `main.cpp` 的事件循环，再按同一顺序读 `owl_monitor.cpp`。
 
 ```
 src/
 ├── main.cpp                     # 应用入口与事件循环
-├── input.cpp                    # 窗口事件到输入状态的转换
-├── owl_monitor.cpp              # TaskManager 生命周期与帧提交
-├── overview.cpp                 # 总览页与图表
-├── platform_macos.mm            # AppKit 图标、剪贴板、URL 与确认面板
-├── processes.cpp                # 进程表格与进程操作
-├── settings.cpp                 # 设置页与关于页
-├── ui.cpp                       # 通用控件、布局与图表绘制
-├── ui_internal.hpp              # 私有绘制上下文与主题定义
-└── system.mm                    # 系统采样与原生 AppKit 接入
+├── owl_monitor.cpp              # 启动、事件、定时更新与帧提交
+├── owl_monitor.hpp              # 应用状态、输入操作与共享声明
+├── overview.cpp                 # 性能总览与图表
+├── processes.cpp                # 进程表格、排序与结束流程
+├── system.hpp                   # 系统采样与原生服务声明
+├── system.mm                    # macOS 采样、图标、剪贴板、链接与对话框
+├── ui.cpp                       # 绘制、布局、设置页与关于页
+└── ui_internal.hpp              # 私有绘制上下文与主题定义
 tests/
 ├── test_owl_monitor.cpp         # 纯函数单元测试（矩形、颜色、历史）
-├── test_input.cpp               # 输入桥测试（事件翻译、每帧清零）
+├── test_input.cpp               # 输入桥测试（事件转换与搜索编辑）
 └── render_smoke.cpp             # GPU 读回冒烟测试（按需开启，OWL_BUILD_GPU_TESTS）
 deps/vk_window_lib/              # 随仓库分发的 vk_window_lib 1.1.0 + 精简 GLFW 源码
 docs/API.md                      # 应用 API 与行为约定
@@ -300,9 +310,8 @@ scripts/package_dmg.sh           # .app / DMG 打包
 
 ## 代码结构
 
-- **应用代码**：桌面应用和现有测试链接同一份实现，`main.cpp` 提供桌面入口。
-- **界面实现**：`ui.cpp` 集中通用控件和图表基础绘制；页面绘制分别放在 `overview.cpp`、`processes.cpp` 与
-  `settings.cpp`。`ui_internal.hpp` 仅供这些实现文件使用。
+- 桌面应用和现有测试链接同一份实现。桌面入口将事件处理、定时更新和绘制交给 `owl_monitor.cpp` 中的 `TaskManager`。
+- `ui.cpp` 包含共享绘制、布局、设置页和关于页。性能图表位于 `overview.cpp`，进程页和进程操作集中在 `processes.cpp`。
 - **vk_window_lib**：随仓库分发的静态库负责窗口、原生输入、文字排版与 Vulkan/MoltenVK 后端。
 - **布局**：**没有布局引擎**。`UiLayout::Compute`直接用窗口宽高加固定内边距/间距
   算出侧栏、标题栏与内容区；各页面与控件按同样方式算自己的行、列、卡片与单元格。
@@ -316,14 +325,19 @@ scripts/package_dmg.sh           # .app / DMG 打包
 
 ## 渲染架构
 
-应用先处理点击，再准备当前页面。通过库绘制页面前，应用查询文字度量、准备字形并上传新的进程图标。
+应用按窗口事件顺序更新页面和控件状态，然后执行到期任务，并为这批事件统一绘制一次。
+事件循环等待新输入，或等待下一次采样、光标闪烁、进程退出检查或呈现重试到期。
 
-- **文字**：应用在 `Redraw` 前通过 `CacheText` 准备当前页面的文字。库负责水平对齐，缺少缓存字形时会抛出 `FontUsageError`。
-- **绘制**：应用在 `Redraw` 与 `Present` 之间提交绘制调用。库按逻辑点绘制，并通过 `PushScissor` 和 `PopScissor` 裁剪。
-- **图标**：AppKit 提供原始图标。库将它们转换为直通 sRGB RGBA8 并上传。应用缓存纹理，直到进程离开采样列表。
+- **文字**：在 `Redraw` 或 `RedrawRegion` 前，应用测量文字并通过 `CacheText` 准备本帧要绘制的标签。
+  库负责水平对齐，缺少缓存字形时抛出 `FontUsageError`。
+- **绘制**：应用在 `Redraw` 或 `RedrawRegion` 与 `Present` 之间调用绘制方法。
+  库按逻辑点绘制，并通过 `PushScissor` 和 `PopScissor` 裁剪。
+- **局部重绘**：状态变化会标记相应的矩形，例如新旧悬停目标、搜索框或进程列表。
+  应用为合并后的区域提交当前内容，由 `RedrawRegion` 负责裁剪。画布无变化时无需提交。
+  首帧、画布或外观变化、局部绘制无法开始和呈现重试都使用 `Redraw`。
+- **图标**：AppKit 提供原始图标。应用将其转换成直通 sRGB RGBA8，在绘制前通过库上传，并缓存纹理，直到进程离开采样列表。
 
 ## 已知限制
 
 - macOS 上**按进程**读取「网络 / GPU」需要私有框架（`libtop` / `libIOReport`）或 `nettop` 子进程，当前**未实现**；磁盘 / CPU / 内存走公开 API。
 - 部分系统 / 守护进程（root、SIP 保护）可能读不到名称与数据，界面显示 **N/A**。
-- 结束进程对无权限（`EPERM`）或已退出（`ESRCH`）的进程会失败，界面不产生副作用。
